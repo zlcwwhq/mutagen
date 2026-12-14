@@ -65,9 +65,14 @@ type testingRepositoryEndpoint struct {
 	// failure is the error with which SupplyRepository and
 	// TransitionRepository fail, if any, without finishing the pack.
 	failure string
-	// commit and supplyHaves are the arguments of the last SupplyRepository.
-	commit      []byte
-	supplyHaves [][]byte
+	// missing are the commits that StageCommits returns as missing.
+	missing [][]byte
+	// commits and supplyHaves are the arguments of the last SupplyRepository.
+	commits, supplyHaves [][]byte
+	// stagedCommits are the commits that StageCommits has received.
+	stagedCommits [][]byte
+	// branchActions are the actions that TransitionBranches has received.
+	branchActions []*core.RepositoryBranchAction
 	// actions are the actions that StageRepository and TransitionRepository
 	// have received.
 	actions []*core.RepositoryAction
@@ -83,8 +88,8 @@ func (e *testingRepositoryEndpoint) StageRepository(_ context.Context, action *c
 }
 
 // SupplyRepository implements synchronization.Endpoint.SupplyRepository.
-func (e *testingRepositoryEndpoint) SupplyRepository(_ context.Context, commit []byte, haves [][]byte, receiver synchronization.RepositoryReceiver) (*core.Problem, error) {
-	e.commit, e.supplyHaves = commit, haves
+func (e *testingRepositoryEndpoint) SupplyRepository(_ context.Context, commits, haves [][]byte, receiver synchronization.RepositoryReceiver) (*core.Problem, error) {
+	e.commits, e.supplyHaves = commits, haves
 	if e.failure != "" {
 		return nil, errors.New(e.failure)
 	} else if e.problem != "" {
@@ -103,6 +108,30 @@ func (e *testingRepositoryEndpoint) TransitionRepository(_ context.Context, acti
 		return nil, errors.New(e.failure)
 	}
 	return &core.RepositoryResult{Outcome: core.RepositoryOutcome_Moved}, nil
+}
+
+// StageCommits implements synchronization.Endpoint.StageCommits.
+func (e *testingRepositoryEndpoint) StageCommits(_ context.Context, commits [][]byte) ([][]byte, [][]byte, synchronization.RepositoryReceiver, error) {
+	e.stagedCommits = commits
+	if e.failure != "" {
+		return nil, nil, nil, errors.New(e.failure)
+	} else if e.receiver == nil {
+		return e.missing, nil, nil, nil
+	}
+	return e.missing, e.haves, e.receiver, nil
+}
+
+// TransitionBranches implements synchronization.Endpoint.TransitionBranches.
+func (e *testingRepositoryEndpoint) TransitionBranches(_ context.Context, actions []*core.RepositoryBranchAction) ([]*core.RepositoryResult, error) {
+	e.branchActions = actions
+	if e.failure != "" {
+		return nil, errors.New(e.failure)
+	}
+	results := make([]*core.RepositoryResult, len(actions))
+	for a := range actions {
+		results[a] = &core.RepositoryResult{Outcome: core.RepositoryOutcome_Moved}
+	}
+	return results, nil
 }
 
 // newTestingRepositoryClient connects a client to a server for the specified
@@ -208,11 +237,12 @@ func TestRepositorySupply(t *testing.T) {
 	ctx := context.Background()
 	endpoint := &testingRepositoryEndpoint{pack: testingPack(2*1024*1024 + 3)}
 	client, done := newTestingRepositoryClient(t, endpoint)
-	commit, haves := testingAction.Target.Commit, [][]byte{testingAction.Old.Commit}
+	commits := [][]byte{testingAction.Target.Commit, bytes.Repeat([]byte{3}, 20)}
+	haves := [][]byte{testingAction.Old.Commit}
 
 	// Supply a pack.
 	receiver := &testingPackReceiver{}
-	if problem, err := client.SupplyRepository(ctx, commit, haves, receiver); err != nil {
+	if problem, err := client.SupplyRepository(ctx, commits, haves, receiver); err != nil {
 		t.Fatal("unable to supply:", err)
 	} else if problem != nil {
 		t.Error("unexpected problem:", problem)
@@ -222,7 +252,7 @@ func TestRepositorySupply(t *testing.T) {
 	} else if slices.Max(receiver.sizes) > maximumRepositoryChunkSize {
 		t.Error("chunk too large:", slices.Max(receiver.sizes))
 	}
-	if !bytes.Equal(endpoint.commit, commit) || !slices.EqualFunc(endpoint.supplyHaves, haves, bytes.Equal) {
+	if !slices.EqualFunc(endpoint.commits, commits, bytes.Equal) || !slices.EqualFunc(endpoint.supplyHaves, haves, bytes.Equal) {
 		t.Error("incorrect supply arguments")
 	}
 
@@ -230,7 +260,7 @@ func TestRepositorySupply(t *testing.T) {
 	// usable.
 	endpoint.problem = "the repository is shallow"
 	receiver = &testingPackReceiver{}
-	if problem, err := client.SupplyRepository(ctx, commit, haves, receiver); err != nil {
+	if problem, err := client.SupplyRepository(ctx, commits, haves, receiver); err != nil {
 		t.Fatal("unable to supply:", err)
 	} else if problem == nil || problem.Path != ".git" || problem.Error != endpoint.problem {
 		t.Error("incorrect problem:", problem)
@@ -252,7 +282,7 @@ func TestRepositorySupply(t *testing.T) {
 	// An error supplying the pack finishes the receiver, is reported, and
 	// terminates the server.
 	receiver = &testingPackReceiver{}
-	if _, err := client.SupplyRepository(ctx, commit, haves, receiver); err == nil || !strings.Contains(err.Error(), endpoint.failure) {
+	if _, err := client.SupplyRepository(ctx, commits, haves, receiver); err == nil || !strings.Contains(err.Error(), endpoint.failure) {
 		t.Error("incorrect supply error:", err)
 	}
 	if !receiver.finished || receiver.problem == "" {
@@ -260,6 +290,93 @@ func TestRepositorySupply(t *testing.T) {
 	}
 	if err := <-done; err == nil {
 		t.Error("server not terminated")
+	}
+}
+
+// testingBranchActions are valid branch actions.
+var testingBranchActions = []*core.RepositoryBranchAction{
+	{Name: "created", Target: bytes.Repeat([]byte{2}, 20)},
+	{Name: "deleted", Old: bytes.Repeat([]byte{1}, 20)},
+}
+
+// TestBranchTransition tests the staging of commits on a remote endpoint and
+// the application of branch actions that need them.
+func TestBranchTransition(t *testing.T) {
+	ctx := context.Background()
+	commits := [][]byte{bytes.Repeat([]byte{2}, 20), bytes.Repeat([]byte{3}, 20)}
+	endpoint := &testingRepositoryEndpoint{
+		missing: commits[:1], haves: [][]byte{bytes.Repeat([]byte{1}, 20)}, receiver: &testingPackReceiver{},
+	}
+	client, _ := newTestingRepositoryClient(t, endpoint)
+
+	// Stage commits, one of which is missing, and send the pack.
+	missing, haves, receiver, err := client.StageCommits(ctx, commits)
+	if err != nil {
+		t.Fatal("unable to stage:", err)
+	} else if receiver == nil {
+		t.Fatal("no receiver")
+	} else if !slices.EqualFunc(missing, endpoint.missing, bytes.Equal) || !slices.EqualFunc(haves, endpoint.haves, bytes.Equal) {
+		t.Error("incorrect commits:", missing, haves)
+	} else if !slices.EqualFunc(endpoint.stagedCommits, commits, bytes.Equal) {
+		t.Error("incorrect requested commits:", endpoint.stagedCommits)
+	}
+	pack := testingPack(300 * 1024)
+	if err := receiver.Receive(pack); err != nil {
+		t.Fatal("unable to send pack:", err)
+	} else if err := receiver.Finish(""); err != nil {
+		t.Fatal("unable to finish pack:", err)
+	}
+
+	// Apply the actions, which the server serves once it's received the pack.
+	results, err := client.TransitionBranches(ctx, testingBranchActions)
+	if err != nil {
+		t.Fatal("unable to apply actions:", err)
+	} else if len(results) != 2 || results[0].Outcome != core.RepositoryOutcome_Moved {
+		t.Error("incorrect results:", results)
+	}
+	if !bytes.Equal(endpoint.receiver.data, pack) || !endpoint.receiver.finished {
+		t.Error("pack not received intact")
+	}
+	if !slices.EqualFunc(endpoint.branchActions, testingBranchActions, func(a, b *core.RepositoryBranchAction) bool { return proto.Equal(a, b) }) {
+		t.Error("incorrect actions:", endpoint.branchActions)
+	}
+
+	// Missing commits don't imply that a pack is expected.
+	endpoint.receiver = nil
+	if missing, _, receiver, err := client.StageCommits(ctx, commits); err != nil {
+		t.Fatal("unable to stage:", err)
+	} else if receiver != nil || len(missing) != 1 {
+		t.Error("unexpected staging results:", missing, receiver)
+	}
+
+	// Errors are reported.
+	endpoint.failure = "unable to run Git"
+	if _, err := client.TransitionBranches(ctx, testingBranchActions); err == nil || !strings.Contains(err.Error(), endpoint.failure) {
+		t.Error("incorrect transition error:", err)
+	}
+	if _, _, _, err := client.StageCommits(ctx, commits); err == nil || !strings.Contains(err.Error(), endpoint.failure) {
+		t.Error("incorrect staging error:", err)
+	}
+}
+
+// TestBranchResponseValidation tests that a response to a branch transition
+// request needs a valid result for each action, unless there's an error.
+func TestBranchResponseValidation(t *testing.T) {
+	moved := &core.RepositoryResult{Outcome: core.RepositoryOutcome_Moved}
+	for _, test := range []struct {
+		response *TransitionBranchesResponse
+		valid    bool
+	}{
+		{&TransitionBranchesResponse{Results: []*core.RepositoryResult{moved, moved}}, true},
+		{&TransitionBranchesResponse{Error: "error"}, true},
+		{&TransitionBranchesResponse{Results: []*core.RepositoryResult{moved}}, false},
+		{&TransitionBranchesResponse{Results: []*core.RepositoryResult{moved, {}}}, false},
+		{&TransitionBranchesResponse{Error: "error", Results: []*core.RepositoryResult{moved, moved}}, false},
+		{nil, false},
+	} {
+		if err := test.response.ensureValid(2); (err == nil) != test.valid {
+			t.Errorf("incorrect validity of %v: %v", test.response, err)
+		}
 	}
 }
 
@@ -280,9 +397,10 @@ func TestRepositoryMessageValidation(t *testing.T) {
 		{"staging response", &StageRepositoryResponse{Haves: [][]byte{commit}, Receive: true}, true},
 		{"staging response with invalid commit", &StageRepositoryResponse{Haves: [][]byte{{1}}}, false},
 		{"staging response with error and pack", &StageRepositoryResponse{Error: "error", Receive: true}, false},
-		{"supply request", &SupplyRepositoryRequest{Commit: commit, Haves: [][]byte{commit}}, true},
+		{"supply request", &SupplyRepositoryRequest{Commits: [][]byte{commit}, Haves: [][]byte{commit}}, true},
 		{"supply request without commit", &SupplyRepositoryRequest{}, false},
-		{"supply request with invalid commit", &SupplyRepositoryRequest{Commit: commit, Haves: [][]byte{{1}}}, false},
+		{"supply request with invalid commit", &SupplyRepositoryRequest{Commits: [][]byte{commit, {1}}}, false},
+		{"supply request with invalid have", &SupplyRepositoryRequest{Commits: [][]byte{commit}, Haves: [][]byte{{1}}}, false},
 		{"chunk", &RepositoryChunk{Data: make([]byte, maximumRepositoryChunkSize)}, true},
 		{"oversized chunk", &RepositoryChunk{Data: make([]byte, maximumRepositoryChunkSize+1)}, false},
 		{"end of pack", &RepositoryChunk{Done: true}, true},
@@ -301,6 +419,15 @@ func TestRepositoryMessageValidation(t *testing.T) {
 			Error: "error", Result: &core.RepositoryResult{Outcome: core.RepositoryOutcome_Moved},
 		}, false},
 		{"transition response with failure without problem", &TransitionRepositoryResponse{Result: &core.RepositoryResult{}}, false},
+		{"commit staging request", &StageCommitsRequest{Commits: [][]byte{commit}}, true},
+		{"commit staging request with invalid commit", &StageCommitsRequest{Commits: [][]byte{{1}}}, false},
+		{"commit staging response", &StageCommitsResponse{Missing: [][]byte{commit}, Haves: [][]byte{commit}, Receive: true}, true},
+		{"commit staging response with invalid commit", &StageCommitsResponse{Missing: [][]byte{{1}}}, false},
+		{"commit staging response with pack but no missing commits", &StageCommitsResponse{Receive: true}, false},
+		{"commit staging response with error and commits", &StageCommitsResponse{Error: "error", Missing: [][]byte{commit}}, false},
+		{"branch transition request", &TransitionBranchesRequest{Actions: testingBranchActions}, true},
+		{"branch transition request with invalid action", &TransitionBranchesRequest{Actions: []*core.RepositoryBranchAction{{Name: "a"}}}, false},
+		{"endpoint request for branches", &EndpointRequest{TransitionBranches: &TransitionBranchesRequest{}}, true},
 		{"endpoint request", &EndpointRequest{StageRepository: &StageRepositoryRequest{}}, true},
 		{"endpoint request with two requests", &EndpointRequest{
 			SupplyRepository:     &SupplyRepositoryRequest{},

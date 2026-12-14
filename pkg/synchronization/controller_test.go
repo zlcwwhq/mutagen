@@ -108,6 +108,15 @@ type testingEndpoint struct {
 	repositoryActionScans []int
 	// packs is the number of packs that the endpoint has received.
 	packs int
+	// branches maps the branches of the repository to their commits, in their
+	// string forms, without the one that HEAD refers to, which snapshots report
+	// along with them.
+	branches map[string]string
+	// branchActions are the branch actions that have been applied to the
+	// endpoint.
+	branchActions []*core.RepositoryBranchAction
+	// branchError is the error with which branch actions fail, if any.
+	branchError error
 }
 
 // newTestingEndpoint creates a new testing endpoint with the specified
@@ -175,7 +184,28 @@ func (e *testingEndpoint) Scan(_ context.Context, _ *core.Entry, submodules map[
 		Warnings:   e.warnings,
 		Seeds:      reported,
 		Repository: e.repository,
+		Branches:   e.listBranches(),
 	}, nil, false
+}
+
+// listBranches lists the branches of the endpoint's repository for a snapshot.
+// The lock must be held.
+func (e *testingEndpoint) listBranches() []*core.RepositoryBranch {
+	if e.repository == nil || e.repository.Unavailable != "" {
+		return nil
+	}
+	commits := maps.Clone(e.branches)
+	if commits == nil {
+		commits = make(map[string]string)
+	}
+	if e.repository.Branch != "" && len(e.repository.Commit) > 0 && !e.repository.BranchIgnored {
+		commits[e.repository.Branch] = string(e.repository.Commit)
+	}
+	var branches []*core.RepositoryBranch
+	for _, name := range slices.Sorted(maps.Keys(commits)) {
+		branches = append(branches, &core.RepositoryBranch{Name: name, Commit: []byte(commits[name])})
+	}
+	return branches
 }
 
 // Stage implements Endpoint.Stage. It behaves as if all files were available.
@@ -324,7 +354,7 @@ func (e *testingEndpoint) StageRepository(_ context.Context, action *core.Reposi
 }
 
 // SupplyRepository implements Endpoint.SupplyRepository.
-func (e *testingEndpoint) SupplyRepository(_ context.Context, commit []byte, _ [][]byte, receiver RepositoryReceiver) (*core.Problem, error) {
+func (e *testingEndpoint) SupplyRepository(_ context.Context, commits, _ [][]byte, receiver RepositoryReceiver) (*core.Problem, error) {
 	e.lock.Lock()
 	defer e.lock.Unlock()
 	if e.supplyProblem != "" {
@@ -334,15 +364,17 @@ func (e *testingEndpoint) SupplyRepository(_ context.Context, commit []byte, _ [
 		return &core.Problem{Path: ".git", Error: e.supplyProblem}, nil
 	}
 	var pack []byte
-	for current := string(commit); current != ""; current = e.commits[current] {
-		if _, ok := e.commits[current]; !ok {
-			break
-		}
-		pack = append(pack, current...)
-		if parent := e.commits[current]; parent != "" {
-			pack = append(pack, parent...)
-		} else {
-			pack = append(pack, make([]byte, testingCommitSize)...)
+	for _, commit := range commits {
+		for current := string(commit); current != ""; current = e.commits[current] {
+			if _, ok := e.commits[current]; !ok {
+				break
+			}
+			pack = append(pack, current...)
+			if parent := e.commits[current]; parent != "" {
+				pack = append(pack, parent...)
+			} else {
+				pack = append(pack, make([]byte, testingCommitSize)...)
+			}
 		}
 	}
 	if err := receiver.Receive(pack); err != nil {
@@ -377,8 +409,73 @@ func (e *testingEndpoint) TransitionRepository(_ context.Context, action *core.R
 			return &core.RepositoryResult{Outcome: core.RepositoryOutcome_Diverged}, nil
 		}
 	}
+	if e.branches == nil {
+		e.branches = make(map[string]string)
+	}
+	if current != "" && e.repository.Branch != "" {
+		e.branches[e.repository.Branch] = current
+	}
+	delete(e.branches, action.Target.Branch)
 	e.repository = &core.Repository{Commit: action.Target.Commit, Branch: action.Target.Branch}
 	return &core.RepositoryResult{Outcome: core.RepositoryOutcome_Moved}, nil
+}
+
+// StageCommits implements Endpoint.StageCommits.
+func (e *testingEndpoint) StageCommits(_ context.Context, commits [][]byte) ([][]byte, [][]byte, RepositoryReceiver, error) {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	var missing [][]byte
+	for _, commit := range commits {
+		if _, ok := e.commits[string(commit)]; !ok {
+			missing = append(missing, commit)
+		}
+	}
+	if len(missing) == 0 {
+		return nil, nil, nil, nil
+	}
+	return missing, nil, &testingRepositoryReceiver{endpoint: e}, nil
+}
+
+// TransitionBranches implements Endpoint.TransitionBranches.
+func (e *testingEndpoint) TransitionBranches(_ context.Context, actions []*core.RepositoryBranchAction) ([]*core.RepositoryResult, error) {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	if e.branchError != nil {
+		return nil, e.branchError
+	} else if e.branches == nil {
+		e.branches = make(map[string]string)
+	}
+	e.branchActions = append(e.branchActions, actions...)
+	results := make([]*core.RepositoryResult, len(actions))
+	for a, action := range actions {
+		if err := action.EnsureValid(); err != nil {
+			return nil, err
+		}
+		failed := func(problem string) *core.RepositoryResult {
+			return &core.RepositoryResult{Problem: &core.Problem{Path: ".git", Error: problem}}
+		}
+		old, target := string(action.Old), string(action.Target)
+		_, available := e.commits[target]
+		if action.Name == e.repository.GetBranch() {
+			results[a] = failed("the branch is checked out")
+		} else if e.branches[action.Name] != old {
+			results[a] = failed("the branch changed")
+		} else if target != "" && !available {
+			results[a] = failed("the target commit is missing")
+		} else if action.Policy != core.RepositoryPolicy_Follow && e.contains(old, target) {
+			results[a] = &core.RepositoryResult{Outcome: core.RepositoryOutcome_Ahead}
+		} else if action.Policy == core.RepositoryPolicy_FastForward && !e.contains(target, old) {
+			results[a] = &core.RepositoryResult{Outcome: core.RepositoryOutcome_Diverged}
+		} else {
+			if target == "" {
+				delete(e.branches, action.Name)
+			} else {
+				e.branches[action.Name] = target
+			}
+			results[a] = &core.RepositoryResult{Outcome: core.RepositoryOutcome_Moved}
+		}
+	}
+	return results, nil
 }
 
 // Shutdown implements Endpoint.Shutdown.
@@ -410,6 +507,8 @@ type testingLoop struct {
 	alpha *testingEndpoint
 	// beta is the beta endpoint.
 	beta *testingEndpoint
+	// done is closed once the loop has terminated.
+	done <-chan struct{}
 }
 
 // startTestingLoop starts a synchronization loop between two testing endpoints,
@@ -475,7 +574,7 @@ func startTestingLoopWithArchive(t *testing.T, configuration *Configuration, arc
 		cancel()
 		<-done
 	})
-	return &testingLoop{t, c, alpha, beta}
+	return &testingLoop{t, c, alpha, beta, done}
 }
 
 // waitForPolling waits until the loop finishes its synchronization cycles and
@@ -516,6 +615,18 @@ func (l *testingLoop) flush() {
 		}
 	case <-time.After(testingControllerTimeout):
 		l.t.Fatal("timed out waiting for flush response")
+	}
+}
+
+// fail requests a synchronization cycle that's expected to fail, and waits for
+// the loop to terminate.
+func (l *testingLoop) fail() {
+	l.t.Helper()
+	l.controller.flushRequests <- make(chan error, 1)
+	select {
+	case <-l.done:
+	case <-time.After(testingControllerTimeout):
+		l.t.Fatal("timed out waiting for synchronization loop to fail")
 	}
 }
 
@@ -1613,4 +1724,263 @@ func TestSynchronizeRepositoryWithoutGitMode(t *testing.T) {
 	loop.waitForPolling()
 	loop.verifyRepositories(main1, main2, main1, false)
 	loop.verifyRepositoryOperations(0, 0, 0, 0)
+}
+
+// testingBranchCommits creates the branches of a testing endpoint from the
+// numbers of their commits (see testingCommit).
+func testingBranchCommits(commits map[string]byte) map[string]string {
+	branches := make(map[string]string, len(commits))
+	for name, commit := range commits {
+		branches[name] = string(testingCommit(commit))
+	}
+	return branches
+}
+
+// verifyBranches verifies the commits of an endpoint's branches, without the
+// one that's checked out (see testingBranchCommits).
+func (e *testingEndpoint) verifyBranches(t *testing.T, commits map[string]byte) {
+	t.Helper()
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	if !maps.Equal(e.branches, testingBranchCommits(commits)) {
+		t.Errorf("incorrect branches: %q, not %v", e.branches, commits)
+	}
+}
+
+// verifyBranchState verifies the names and commits of the branches in the
+// ancestor that the loop has saved (see testingBranchCommits), and the names of
+// the branches that conflict.
+func (l *testingLoop) verifyBranchState(ancestor map[string]byte, conflicts ...string) {
+	l.t.Helper()
+	archive := &core.Archive{}
+	if err := encoding.LoadAndUnmarshalProtobuf(l.controller.archivePath, archive); err != nil {
+		l.t.Fatal("unable to load archive:", err)
+	} else if err := archive.EnsureValid(true); err != nil {
+		l.t.Error("invalid archive:", err)
+	}
+	branches := make(map[string]string)
+	for _, branch := range archive.Branches {
+		branches[branch.Name] = string(branch.Commit)
+	}
+	if !maps.Equal(branches, testingBranchCommits(ancestor)) {
+		l.t.Errorf("incorrect branch ancestor: %q, not %v", branches, ancestor)
+	}
+	l.controller.stateLock.Lock()
+	defer l.controller.stateLock.UnlockWithoutNotify()
+	if err := core.EnsureRepositoryBranchConflictsValid(l.controller.state.BranchConflicts); err != nil {
+		l.t.Error("invalid branch conflicts:", err)
+	}
+	var names []string
+	for _, conflict := range l.controller.state.BranchConflicts {
+		names = append(names, conflict.Alpha.Branch)
+	}
+	if !slices.Equal(names, conflicts) {
+		l.t.Errorf("incorrect branch conflicts: %v != %v", names, conflicts)
+	}
+}
+
+// TestSynchronizeBranches tests that branches that aren't checked out are
+// created, moved, and deleted in both directions, together with their commits,
+// and that a branch that diverged conflicts until its commits agree.
+func TestSynchronizeBranches(t *testing.T) {
+	main1 := testingRepositoryAt("main", 1)
+	alpha := newTestingRepositoryEndpoint(nil, main1, map[byte]byte{1: 0, 2: 1})
+	alpha.branches = testingBranchCommits(map[string]byte{"topic": 2})
+	beta := newTestingRepositoryEndpoint(nil, main1, map[byte]byte{1: 0, 3: 1})
+	beta.branches = testingBranchCommits(map[string]byte{"other": 3})
+	loop := startTestingLoopWithArchive(t, testingGitMode, testingEmptyArchive(nil), nil, alpha, beta)
+	loop.waitForPolling()
+	both := map[string]byte{"topic": 2, "other": 3}
+	alpha.verifyBranches(t, both)
+	beta.verifyBranches(t, both)
+	loop.verifyBranchState(map[string]byte{"main": 1, "topic": 2, "other": 3})
+	loop.verifyRepositories(main1, main1, main1, false)
+
+	// Move one branch and delete the other.
+	alpha.update(func() {
+		alpha.commits[string(testingCommit(4))] = string(testingCommit(2))
+		alpha.branches = testingBranchCommits(map[string]byte{"topic": 4})
+	})
+	loop.flush()
+	beta.verifyBranches(t, map[string]byte{"topic": 4})
+	loop.verifyBranchState(map[string]byte{"main": 1, "topic": 4})
+
+	// Nothing happens without changes.
+	operations := func() (int, int) { return len(alpha.branchActions), len(beta.branchActions) }
+	alphaActions, betaActions := operations()
+	loop.flush()
+	if a, b := operations(); a != alphaActions || b != betaActions {
+		t.Error("actions without changes:", alpha.branchActions, beta.branchActions)
+	}
+
+	// Let the branch diverge, which conflicts without stopping other branches.
+	alpha.update(func() {
+		alpha.commits[string(testingCommit(5))] = string(testingCommit(4))
+		alpha.branches = testingBranchCommits(map[string]byte{"topic": 5, "new": 1})
+	})
+	beta.update(func() {
+		beta.commits[string(testingCommit(6))] = string(testingCommit(4))
+		beta.branches = testingBranchCommits(map[string]byte{"topic": 6})
+	})
+	loop.flush()
+	alpha.verifyBranches(t, map[string]byte{"topic": 5, "new": 1})
+	beta.verifyBranches(t, map[string]byte{"topic": 6, "new": 1})
+	loop.verifyBranchState(map[string]byte{"main": 1, "new": 1, "topic": 4}, "topic")
+	if report := loop.controller.remoteReport(); !slices.Equal(report.BranchConflicts, []string{"topic"}) || report.Empty() {
+		t.Error("incorrect report:", report)
+	}
+	if listing, err := loop.controller.remoteConflicts("sha256"); err != nil {
+		t.Error("unable to list conflicts:", err)
+	} else if len(listing.Branches) != 1 || listing.Branches[0].Alpha.Branch != "topic" || listing.Branches[0].OneWay {
+		t.Error("incorrect listing:", listing.Branches)
+	}
+
+	// The conflict remains without another comparison.
+	alphaActions, betaActions = operations()
+	loop.flush()
+	if a, b := operations(); a != alphaActions || b != betaActions {
+		t.Error("known conflict compared again:", alpha.branchActions, beta.branchActions)
+	}
+	loop.verifyBranchState(map[string]byte{"main": 1, "new": 1, "topic": 4}, "topic")
+
+	// Once alpha's branch contains beta's commit, beta's follows.
+	alpha.update(func() {
+		alpha.commits[string(testingCommit(7))] = string(testingCommit(6))
+		alpha.branches = testingBranchCommits(map[string]byte{"topic": 7, "new": 1})
+	})
+	loop.flush()
+	beta.verifyBranches(t, map[string]byte{"topic": 7, "new": 1})
+	loop.verifyBranchState(map[string]byte{"main": 1, "new": 1, "topic": 7})
+}
+
+// TestSynchronizeBranchesWithHead tests that a branch that's created, committed
+// to, and checked out on one endpoint is followed along with HEAD, and that the
+// branch that was checked out before is moved in the same cycle.
+func TestSynchronizeBranchesWithHead(t *testing.T) {
+	main1, topic3 := testingRepositoryAt("main", 1), testingRepositoryAt("topic", 3)
+	alpha := newTestingRepositoryEndpoint(nil, topic3, map[byte]byte{1: 0, 2: 1, 3: 2})
+	alpha.branches = testingBranchCommits(map[string]byte{"main": 2})
+	beta := newTestingRepositoryEndpoint(nil, main1, map[byte]byte{1: 0})
+	archive := testingEmptyArchive(main1)
+	archive.Branches = []*core.RepositoryBranch{{Name: "main", Commit: testingCommit(1)}}
+	loop := startTestingLoopWithArchive(t, testingGitMode, archive, nil, alpha, beta)
+	loop.waitForPolling()
+	loop.flush()
+	loop.verifyRepositories(topic3, topic3, topic3, false)
+	beta.verifyBranches(t, map[string]byte{"main": 2})
+	loop.verifyBranchState(map[string]byte{"main": 2, "topic": 3})
+}
+
+// TestSynchronizeBranchesReplacedRepository tests that branches are restored,
+// rather than deleted on the other endpoint, if a repository was replaced by
+// one that doesn't have their commits.
+func TestSynchronizeBranchesReplacedRepository(t *testing.T) {
+	main1 := testingRepositoryAt("main", 1)
+	alpha := newTestingRepositoryEndpoint(nil, main1, map[byte]byte{1: 0, 2: 1})
+	alpha.branches = testingBranchCommits(map[string]byte{"topic": 2})
+	beta := newTestingRepositoryEndpoint(nil, main1, map[byte]byte{1: 0, 2: 1})
+	beta.branches = testingBranchCommits(map[string]byte{"topic": 2})
+	loop := startTestingLoopWithArchive(t, testingGitMode, testingEmptyArchive(nil), nil, alpha, beta)
+	loop.waitForPolling()
+	loop.verifyBranchState(map[string]byte{"main": 1, "topic": 2})
+
+	// Replace beta's repository, whose branch is restored.
+	replace := func() {
+		beta.update(func() {
+			beta.branches = nil
+			beta.commits = testingCommits(map[byte]byte{1: 0})
+		})
+	}
+	replace()
+	loop.flush()
+	alpha.verifyBranches(t, map[string]byte{"topic": 2})
+	beta.verifyBranches(t, map[string]byte{"topic": 2})
+	loop.verifyBranchState(map[string]byte{"main": 1, "topic": 2})
+
+	// If synchronization fails once beta has received the commits, then they
+	// don't indicate that the repository was replaced anymore, but the
+	// agreement isn't kept, so the branch is still restored afterwards.
+	replace()
+	beta.update(func() { beta.branchError = errors.New("connection lost") })
+	loop.fail()
+	alpha.verifyBranches(t, map[string]byte{"topic": 2})
+	beta.verifyBranches(t, nil)
+	loop.verifyBranchState(map[string]byte{"main": 1})
+	archive := &core.Archive{}
+	if err := encoding.LoadAndUnmarshalProtobuf(loop.controller.archivePath, archive); err != nil {
+		t.Fatal("unable to load archive:", err)
+	}
+	beta.update(func() { beta.branchError = nil })
+	loop = startTestingLoopWithArchive(t, testingGitMode, archive, nil, alpha, beta)
+	loop.flush()
+	alpha.verifyBranches(t, map[string]byte{"topic": 2})
+	beta.verifyBranches(t, map[string]byte{"topic": 2})
+
+	// A deletion in the same repository is propagated.
+	beta.update(func() { beta.branches = nil })
+	loop.flush()
+	alpha.verifyBranches(t, nil)
+	loop.verifyBranchState(map[string]byte{"main": 1})
+}
+
+// TestSynchronizeBranchesProblems tests that a problem supplying commits is
+// reported once, for the endpoint that needs them, without affecting branches
+// whose commits are available, and that branches are left alone while a
+// repository is unavailable.
+func TestSynchronizeBranchesProblems(t *testing.T) {
+	main1 := testingRepositoryAt("main", 1)
+	alpha := newTestingRepositoryEndpoint(nil, main1, map[byte]byte{1: 0, 2: 1})
+	alpha.branches = testingBranchCommits(map[string]byte{"a": 2, "b": 2, "c": 1})
+	alpha.supplyProblem = "the repository is shallow"
+	beta := newTestingRepositoryEndpoint(nil, main1, map[byte]byte{1: 0})
+	loop := startTestingLoopWithArchive(t, testingGitMode, testingEmptyArchive(nil), nil, alpha, beta)
+	loop.waitForPolling()
+	beta.verifyBranches(t, map[string]byte{"c": 1})
+	loop.verifyBranchState(map[string]byte{"main": 1, "c": 1})
+	if problems := loop.betaTransitionProblems(); len(problems) != 1 || problems[0].Error != alpha.supplyProblem {
+		t.Error("incorrect problems:", problems)
+	}
+
+	// Nothing changes while alpha's repository is unavailable.
+	alpha.update(func() {
+		alpha.supplyProblem = ""
+		alpha.repository = &core.Repository{Unavailable: "a rebase is in progress"}
+	})
+	loop.flush()
+	beta.verifyBranches(t, map[string]byte{"c": 1})
+	loop.verifyBranchState(map[string]byte{"main": 1, "c": 1})
+
+	// Once it's available again, the branches are created.
+	alpha.update(func() { alpha.repository = main1 })
+	loop.flush()
+	beta.verifyBranches(t, map[string]byte{"a": 2, "b": 2, "c": 1})
+	if problems := loop.betaTransitionProblems(); len(problems) != 0 {
+		t.Error("problems remain:", problems)
+	}
+}
+
+// TestSynchronizeIgnoredHead tests that HEADs are independent while an endpoint
+// has an ignored branch checked out, while other branches are synchronized.
+func TestSynchronizeIgnoredHead(t *testing.T) {
+	main1, main2 := testingRepositoryAt("main", 1), testingRepositoryAt("main", 2)
+	ignored := testingRepositoryAt("local/topic", 3)
+	ignored.BranchIgnored = true
+	alpha := newTestingRepositoryEndpoint(nil, ignored, map[byte]byte{1: 0, 2: 1, 3: 2})
+	alpha.branches = testingBranchCommits(map[string]byte{"main": 1, "topic": 2})
+	beta := newTestingRepositoryEndpoint(nil, main1, map[byte]byte{1: 0})
+	archive := testingEmptyArchive(main1)
+	archive.Branches = []*core.RepositoryBranch{{Name: "main", Commit: testingCommit(1)}}
+	loop := startTestingLoopWithArchive(t, testingGitMode, archive, nil, alpha, beta)
+	loop.waitForPolling()
+	loop.verifyRepositories(main1, ignored, main1, false)
+	beta.verifyBranches(t, map[string]byte{"topic": 2})
+	loop.verifyBranchState(map[string]byte{"main": 1, "topic": 2})
+
+	// Once alpha is back on a synchronized branch, beta follows.
+	alpha.update(func() {
+		alpha.repository = main2
+		alpha.branches = testingBranchCommits(map[string]byte{"topic": 2})
+	})
+	loop.flush()
+	loop.verifyRepositories(main2, main2, main2, false)
 }

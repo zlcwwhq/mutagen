@@ -27,9 +27,9 @@ const (
 // a pack to git index-pack, which adds its objects to the repository at the
 // root, or to the one that's being prepared for attachment. Like a fetch, this
 // only adds objects. The command runs independently of the context of the call
-// to StageRepository that started it, and it's stopped when the receiver is
-// finished, when StageRepository or TransitionRepository is called again
-// without finishing it, or when the endpoint is shut down.
+// to StageRepository or StageCommits that started it, and it's stopped when the
+// receiver is finished, when either of them or one of the methods that use the
+// objects is called without finishing it, or when the endpoint is shut down.
 type repositoryReceiver struct {
 	// endpoint is the endpoint.
 	endpoint *endpoint
@@ -154,10 +154,8 @@ func (e *endpoint) startRepositoryReceiver(directory, temporary string) *reposit
 // actions and that an action is valid. Failures indicate that the controller is
 // malfunctioning.
 func (e *endpoint) checkRepositoryAction(action *core.RepositoryAction) error {
-	if !e.gitMode {
-		return errors.New("repository actions require Git mode")
-	} else if e.readOnly {
-		return errors.New("endpoint is in read-only mode")
+	if err := e.checkRepositoryWritable(); err != nil {
+		return err
 	} else if err := action.EnsureValid(); err != nil {
 		return fmt.Errorf("invalid repository action: %w", err)
 	}
@@ -244,18 +242,23 @@ func (e *endpoint) StageRepository(ctx context.Context, action *core.RepositoryA
 }
 
 // SupplyRepository implements synchronization.Endpoint.SupplyRepository.
-func (e *endpoint) SupplyRepository(ctx context.Context, commit []byte, haves [][]byte, receiver synchronization.RepositoryReceiver) (*core.Problem, error) {
+func (e *endpoint) SupplyRepository(ctx context.Context, commits, haves [][]byte, receiver synchronization.RepositoryReceiver) (*core.Problem, error) {
 	// Verify that the request is valid.
 	if !e.gitMode {
 		return nil, errors.New("repository actions require Git mode")
 	} else if receiver == nil {
 		return nil, errors.New("nil receiver")
-	} else if len(commit) != 20 && len(commit) != 32 {
-		return nil, errors.New("invalid commit")
+	} else if len(commits) == 0 {
+		return nil, errors.New("no commits to supply")
+	}
+	for _, commit := range commits {
+		if len(commit) != 20 && len(commit) != 32 {
+			return nil, errors.New("invalid commit")
+		}
 	}
 
 	// Supply the pack, and finish the receiver with any problem.
-	message, err := e.supplyRepository(ctx, commit, haves, receiver)
+	message, err := e.supplyRepository(ctx, commits, haves, receiver)
 	if err != nil {
 		return nil, err
 	} else if err := receiver.Finish(message); err != nil {
@@ -267,16 +270,20 @@ func (e *endpoint) SupplyRepository(ctx context.Context, commit []byte, haves []
 }
 
 // supplyRepository implements SupplyRepository, except for finishing the
-// receiver. It returns a problem if the pack can't be produced, or an error if
-// the receiver fails, in which case the receiver isn't finished.
-func (e *endpoint) supplyRepository(ctx context.Context, commit []byte, haves [][]byte, receiver synchronization.RepositoryReceiver) (string, error) {
+// receiver, for at least one commit. It returns a problem if the pack can't be
+// produced, or an error if the receiver fails, in which case the receiver isn't
+// finished.
+func (e *endpoint) supplyRepository(ctx context.Context, commits, haves [][]byte, receiver synchronization.RepositoryReceiver) (string, error) {
 	// Create a function to describe failures. The description is included in
 	// the receiving endpoint's problems as well, so it refers to this
 	// endpoint's repository as the one that has the commit.
+	description := "commit " + gitShortCommit(hex.EncodeToString(commits[0]))
+	if len(commits) > 1 {
+		description += fmt.Sprintf(" (and %d more)", len(commits)-1)
+	}
 	failure := func(format string, arguments ...any) string {
 		return gitRootText(fmt.Sprintf(
-			"commit %s couldn't be supplied, because %s",
-			gitShortCommit(hex.EncodeToString(commit)), fmt.Sprintf(format, arguments...),
+			"%s couldn't be supplied, because %s", description, fmt.Sprintf(format, arguments...),
 		))
 	}
 
@@ -294,12 +301,14 @@ func (e *endpoint) supplyRepository(ctx context.Context, commit []byte, haves []
 	// output has a line for each one, saying what kind of object it is, or that
 	// it's missing.
 	var revisions strings.Builder
-	revisions.WriteString(hex.EncodeToString(commit) + "\n")
+	for _, commit := range commits {
+		revisions.WriteString(hex.EncodeToString(commit) + "\n")
+	}
 	thin := false
 	if len(haves) > 0 {
 		var input strings.Builder
 		for _, have := range haves {
-			if len(have) == len(commit) {
+			if len(have) == len(commits[0]) {
 				input.WriteString(hex.EncodeToString(have) + "\n")
 			}
 		}

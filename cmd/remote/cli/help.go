@@ -216,8 +216,8 @@ needed:
     rules ignore aren't synchronized: remote warns and suggests the pattern
     that unignores them.
   - In Git mode, every endpoint has the root repository at the same commit
-    and branch, so git works on each; other branches, tags, the index,
-    stashes, and configuration stay per endpoint. An endpoint without .git
+    and branch, so git works on each; tags, the index, stashes, and
+    configuration stay per endpoint. An endpoint without .git
     at its root gets one (only beta, in one-way modes), with the other's
     history and origin URL, its files left as they are. When one endpoint
     commits, amends, resets, or switches branches, the other moves HEAD and
@@ -232,6 +232,15 @@ needed:
     run git reset <other commit> on one endpoint (keeps files) and commit
     again. Two-way-resolved sessions follow alpha's commit, but only after
     the endpoints have agreed once.
+  - In Git mode, the root repository's other branches are synchronized too:
+    one that's created, committed to, moved, or deleted on one endpoint
+    changes on the other (only on beta, in one-way modes), with its commits.
+    Branches that match the session's ignore.branches patterns, such as
+    local/*, stay where they are, and while one of them is checked out,
+    HEAD isn't synchronized, with a warning. A branch that diverged is a
+    conflict, which remote --conflicts lists: merge the other commit, or run
+    git branch -f <branch> <commit> on one endpoint to give up its commits.
+    A branch that's checked out in another worktree isn't changed there.
   - In Git mode, a nested repository with a commit checked out and an origin,
     such as a submodule, has its files synchronized like any directory's,
     uncommitted changes included, but not its .git, so branches, stashes, and
@@ -472,6 +481,8 @@ Directories require manual resolution. Other supported types require --take.
 In Git mode, root repositories whose commits diverged are listed as a
 repository conflict, which only Git resolves: on one endpoint, git reset to
 the other endpoint's commit (which keeps every file) and commit again.
+Other branches that diverged are listed as well, with the commands that
+resolve them: merge the other commit, or move one side's branch to it.
 In Git mode, a submodule whose endpoints checked out different commits is
 listed as one conflict, which only Git resolves: check out the same commit on
 both endpoints, or delete the submodule on the endpoint to discard (beta, in

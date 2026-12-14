@@ -22,4 +22,8 @@ message Archive {
     // never have. It's only set in the archive that stores a session's
     // ancestor, not in the archives that wrap transition results.
     Repository repository = 2;
+    // Branches are the commits on which the endpoints last agreed for each
+    // branch of those repositories, sorted by name. Like Repository, they're
+    // only set in the archive that stores a session's ancestor.
+    repeated RepositoryBranch branches = 3;
 }

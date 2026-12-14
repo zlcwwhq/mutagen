@@ -80,6 +80,10 @@ type Configuration struct {
 	// endpoint checks out. Enabling it implies VCS ignoring. It can't be
 	// combined with an explicit VCS ignore mode of "propagate".
 	GitMode GitMode `protobuf:"varint,35,opt,name=gitMode,proto3,enum=synchronization.GitMode" json:"gitMode,omitempty"`
+	// BranchIgnores specifies patterns for the names of the branches that Git
+	// mode doesn't synchronize (see NewBranchIgnorer). They have no effect
+	// without Git mode.
+	BranchIgnores []string `protobuf:"bytes,36,rep,name=branchIgnores,proto3" json:"branchIgnores,omitempty"`
 	// PermissionsMode species the manner in which permissions should be
 	// propagated between endpoints.
 	PermissionsMode core.PermissionsMode `protobuf:"varint,61,opt,name=permissionsMode,proto3,enum=core.PermissionsMode" json:"permissionsMode,omitempty"`
@@ -258,6 +262,13 @@ func (x *Configuration) GetGitMode() GitMode {
 	return GitMode_GitModeDefault
 }
 
+func (x *Configuration) GetBranchIgnores() []string {
+	if x != nil {
+		return x.BranchIgnores
+	}
+	return nil
+}
+
 func (x *Configuration) GetPermissionsMode() core.PermissionsMode {
 	if x != nil {
 		return x.PermissionsMode
@@ -325,7 +336,7 @@ var File_synchronization_configuration_proto protoreflect.FileDescriptor
 
 const file_synchronization_configuration_proto_rawDesc = "" +
 	"\n" +
-	"#synchronization/configuration.proto\x12\x0fsynchronization\x1a$filesystem/behavior/probe_mode.proto\x1a\x1esynchronization/git_mode.proto\x1a)synchronization/remote_command_mode.proto\x1a\x1fsynchronization/scan_mode.proto\x1a synchronization/stage_mode.proto\x1a synchronization/watch_mode.proto\x1a+synchronization/compression/algorithm.proto\x1a\x1fsynchronization/core/mode.proto\x1a+synchronization/core/permissions_mode.proto\x1a-synchronization/core/symbolic_link_mode.proto\x1a(synchronization/core/ignore/syntax.proto\x1a1synchronization/core/ignore/ignore_vcs_mode.proto\x1a'synchronization/hashing/algorithm.proto\"\xc4\n" +
+	"#synchronization/configuration.proto\x12\x0fsynchronization\x1a$filesystem/behavior/probe_mode.proto\x1a\x1esynchronization/git_mode.proto\x1a)synchronization/remote_command_mode.proto\x1a\x1fsynchronization/scan_mode.proto\x1a synchronization/stage_mode.proto\x1a synchronization/watch_mode.proto\x1a+synchronization/compression/algorithm.proto\x1a\x1fsynchronization/core/mode.proto\x1a+synchronization/core/permissions_mode.proto\x1a-synchronization/core/symbolic_link_mode.proto\x1a(synchronization/core/ignore/syntax.proto\x1a1synchronization/core/ignore/ignore_vcs_mode.proto\x1a'synchronization/hashing/algorithm.proto\"\xea\n" +
 	"\n" +
 	"\rConfiguration\x12K\n" +
 	"\x13synchronizationMode\x18\v \x01(\x0e2\x19.core.SynchronizationModeR\x13synchronizationMode\x12>\n" +
@@ -342,7 +353,8 @@ const file_synchronization_configuration_proto_rawDesc = "" +
 	"\x0edefaultIgnores\x18\x1f \x03(\tR\x0edefaultIgnores\x12\x18\n" +
 	"\aignores\x18  \x03(\tR\aignores\x12;\n" +
 	"\rignoreVCSMode\x18! \x01(\x0e2\x15.ignore.IgnoreVCSModeR\rignoreVCSMode\x122\n" +
-	"\agitMode\x18# \x01(\x0e2\x18.synchronization.GitModeR\agitMode\x12?\n" +
+	"\agitMode\x18# \x01(\x0e2\x18.synchronization.GitModeR\agitMode\x12$\n" +
+	"\rbranchIgnores\x18$ \x03(\tR\rbranchIgnores\x12?\n" +
 	"\x0fpermissionsMode\x18= \x01(\x0e2\x15.core.PermissionsModeR\x0fpermissionsMode\x12(\n" +
 	"\x0fdefaultFileMode\x18? \x01(\rR\x0fdefaultFileMode\x122\n" +
 	"\x14defaultDirectoryMode\x18@ \x01(\rR\x14defaultDirectoryMode\x12\"\n" +

@@ -1049,7 +1049,8 @@ func renderConflicts(router *router, o *options, output io.Writer, listing *remo
 			RemotePending []string
 			Problems      []remote.Problem
 			Checkouts     []checkoutOwner
-			Repository    *listedRepositoryConflict `json:",omitempty"`
+			Repository    *listedRepositoryConflict  `json:",omitempty"`
+			Branches      []listedRepositoryConflict `json:",omitempty"`
 		}{Conflicts: conflicts, Pending: make([]pendingResolution, len(pending)), RemotePending: make([]string, len(elsewhere)), Problems: make([]remote.Problem, len(listing.Problems)), Checkouts: make([]checkoutOwner, len(checkouts))}
 		if conflict := listing.Repository; conflict != nil {
 			local, opposite := orient(target.Alpha, conflict.Alpha, conflict.Beta)
@@ -1057,6 +1058,14 @@ func renderConflicts(router *router, o *options, output io.Writer, listing *remo
 				Local: local, Remote: opposite, Ancestor: conflict.Ancestor,
 				Resolution: reports.describeRepositoryConflict(conflict)[1],
 			}
+		}
+		for b := range listing.Branches {
+			conflict := &listing.Branches[b]
+			local, opposite := orient(target.Alpha, conflict.Alpha, conflict.Beta)
+			listed.Branches = append(listed.Branches, listedRepositoryConflict{
+				Local: local, Remote: opposite, Ancestor: conflict.Ancestor,
+				Resolution: reports.describeBranchConflict(conflict)[1],
+			})
 		}
 		copy(listed.Problems, listing.Problems)
 		for i := range listed.Problems {
@@ -1085,7 +1094,7 @@ func renderConflicts(router *router, o *options, output io.Writer, listing *remo
 	// because they describe content that isn't synchronized by design, such as
 	// paths that an endpoint's own rules exclude, and can persist for as long as
 	// a session runs, so they say nothing about conflicts.
-	if len(conflicts) == 0 && len(pending) == 0 && len(elsewhere) == 0 && listing.Repository == nil {
+	if len(conflicts) == 0 && len(pending) == 0 && len(elsewhere) == 0 && listing.Repository == nil && len(listing.Branches) == 0 {
 		message := "No conflicts."
 		if slices.ContainsFunc(listing.Problems, func(problem remote.Problem) bool { return !problem.Warning }) {
 			message = "Conflicts can't be ruled out, because some content couldn't be synchronized (see the warnings)."
@@ -1093,11 +1102,19 @@ func renderConflicts(router *router, o *options, output io.Writer, listing *remo
 		_, err := fmt.Fprintln(output, message)
 		return err
 	}
-	// A repository conflict is listed first, as a conflict of the root's .git,
-	// which remote can't resolve.
+	// Conflicts between the repositories are listed first, as conflicts of the
+	// root's .git, which remote can't resolve.
 	if conflict := listing.Repository; conflict != nil {
 		lines := reports.describeRepositoryConflict(conflict)
 		line := fmt.Sprintf("%s: the commits and branches conflict, which remote can't resolve: %s; %s", l.display(".git"), lines[0], lines[1])
+		if _, err := fmt.Fprintln(output, line); err != nil {
+			return err
+		}
+	}
+	for b := range listing.Branches {
+		lines := reports.describeBranchConflict(&listing.Branches[b])
+		line := fmt.Sprintf("%s: branch %s conflicts, which remote can't resolve: %s; %s",
+			l.display(".git"), neutralizeLine(listing.Branches[b].Alpha.Branch), lines[0], lines[1])
 		if _, err := fmt.Fprintln(output, line); err != nil {
 			return err
 		}

@@ -26,6 +26,11 @@ func (a *Archive) EnsureValid(synchronizable bool) error {
 		return fmt.Errorf("invalid archive repository: %w", err)
 	}
 
+	// Ensure that the branches are valid.
+	if err := ensureValidBranches(a.Branches); err != nil {
+		return fmt.Errorf("invalid archive branches: %w", err)
+	}
+
 	// Success.
 	return nil
 }

@@ -70,6 +70,13 @@ func (s *Snapshot) EnsureValid() error {
 		return fmt.Errorf("invalid snapshot repository: %w", err)
 	}
 
+	// Ensure that the repository's branches are valid.
+	if err := ensureValidBranches(s.Branches); err != nil {
+		return fmt.Errorf("invalid snapshot branches: %w", err)
+	} else if len(s.Branches) > 0 && (s.Repository == nil || s.Repository.Unavailable != "") {
+		return errors.New("snapshot branches without available repository")
+	}
+
 	// All values of behavioral metadata fields are valid.
 
 	// While there are some validations that we could perform on the statistical
@@ -118,6 +125,7 @@ func (s *Snapshot) WithWarnings(warnings []*Problem) *Snapshot {
 		Seeds:                  s.Seeds,
 		SubmoduleStatuses:      s.SubmoduleStatuses,
 		Repository:             s.Repository,
+		Branches:               s.Branches,
 	}
 }
 
@@ -140,10 +148,11 @@ func (s *Snapshot) WithSubmoduleStatuses(statuses map[string]*SubmoduleStatus) *
 }
 
 // WithRepository returns a shallow copy of the snapshot with the specified
-// repository in place of any that it has, for the same reason as WithWarnings.
-// Every other field is retained.
-func (s *Snapshot) WithRepository(repository *Repository) *Snapshot {
+// repository and branches in place of any that it has, for the same reason as
+// WithWarnings. Every other field is retained.
+func (s *Snapshot) WithRepository(repository *Repository, branches []*RepositoryBranch) *Snapshot {
 	result := s.WithWarnings(s.Warnings)
 	result.Repository = repository
+	result.Branches = branches
 	return result
 }

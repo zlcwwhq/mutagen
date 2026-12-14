@@ -323,8 +323,12 @@ type State struct {
 	// endpoints' synchronization roots in Git mode that reconciliation
 	// couldn't resolve, if any.
 	RepositoryConflict *core.RepositoryConflict `protobuf:"bytes,9,opt,name=repositoryConflict,proto3" json:"repositoryConflict,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// BranchConflicts are the disagreements about branches of those
+	// repositories, other than the one that's checked out, that reconciliation
+	// couldn't resolve, sorted by the names of the branches.
+	BranchConflicts []*core.RepositoryConflict `protobuf:"bytes,10,rep,name=branchConflicts,proto3" json:"branchConflicts,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *State) Reset() {
@@ -420,6 +424,13 @@ func (x *State) GetRepositoryConflict() *core.RepositoryConflict {
 	return nil
 }
 
+func (x *State) GetBranchConflicts() []*core.RepositoryConflict {
+	if x != nil {
+		return x.BranchConflicts
+	}
+	return nil
+}
+
 var File_synchronization_state_proto protoreflect.FileDescriptor
 
 const file_synchronization_state_proto_rawDesc = "" +
@@ -437,7 +448,7 @@ const file_synchronization_state_proto_rawDesc = "" +
 	"\x12transitionProblems\x18\t \x03(\v2\r.core.ProblemR\x12transitionProblems\x12>\n" +
 	"\x1aexcludedTransitionProblems\x18\n" +
 	" \x01(\x04R\x1aexcludedTransitionProblems\x12>\n" +
-	"\x0fstagingProgress\x18\v \x01(\v2\x14.rsync.ReceiverStateR\x0fstagingProgress\"\xda\x03\n" +
+	"\x0fstagingProgress\x18\v \x01(\v2\x14.rsync.ReceiverStateR\x0fstagingProgress\"\x9e\x04\n" +
 	"\x05State\x122\n" +
 	"\asession\x18\x01 \x01(\v2\x18.synchronization.SessionR\asession\x12/\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x17.synchronization.StatusR\x06status\x12\x1c\n" +
@@ -449,7 +460,9 @@ const file_synchronization_state_proto_rawDesc = "" +
 	"alphaState\x18\a \x01(\v2\x1e.synchronization.EndpointStateR\n" +
 	"alphaState\x12<\n" +
 	"\tbetaState\x18\b \x01(\v2\x1e.synchronization.EndpointStateR\tbetaState\x12H\n" +
-	"\x12repositoryConflict\x18\t \x01(\v2\x18.core.RepositoryConflictR\x12repositoryConflict*\x97\x02\n" +
+	"\x12repositoryConflict\x18\t \x01(\v2\x18.core.RepositoryConflictR\x12repositoryConflict\x12B\n" +
+	"\x0fbranchConflicts\x18\n" +
+	" \x03(\v2\x18.core.RepositoryConflictR\x0fbranchConflicts*\x97\x02\n" +
 	"\x06Status\x12\x10\n" +
 	"\fDisconnected\x10\x00\x12\x17\n" +
 	"\x13HaltedOnRootEmptied\x10\x01\x12\x18\n" +
@@ -493,20 +506,21 @@ var file_synchronization_state_proto_goTypes = []any{
 	(*core.RepositoryConflict)(nil), // 7: core.RepositoryConflict
 }
 var file_synchronization_state_proto_depIdxs = []int32{
-	3, // 0: synchronization.EndpointState.scanProblems:type_name -> core.Problem
-	3, // 1: synchronization.EndpointState.transitionProblems:type_name -> core.Problem
-	4, // 2: synchronization.EndpointState.stagingProgress:type_name -> rsync.ReceiverState
-	5, // 3: synchronization.State.session:type_name -> synchronization.Session
-	0, // 4: synchronization.State.status:type_name -> synchronization.Status
-	6, // 5: synchronization.State.conflicts:type_name -> core.Conflict
-	1, // 6: synchronization.State.alphaState:type_name -> synchronization.EndpointState
-	1, // 7: synchronization.State.betaState:type_name -> synchronization.EndpointState
-	7, // 8: synchronization.State.repositoryConflict:type_name -> core.RepositoryConflict
-	9, // [9:9] is the sub-list for method output_type
-	9, // [9:9] is the sub-list for method input_type
-	9, // [9:9] is the sub-list for extension type_name
-	9, // [9:9] is the sub-list for extension extendee
-	0, // [0:9] is the sub-list for field type_name
+	3,  // 0: synchronization.EndpointState.scanProblems:type_name -> core.Problem
+	3,  // 1: synchronization.EndpointState.transitionProblems:type_name -> core.Problem
+	4,  // 2: synchronization.EndpointState.stagingProgress:type_name -> rsync.ReceiverState
+	5,  // 3: synchronization.State.session:type_name -> synchronization.Session
+	0,  // 4: synchronization.State.status:type_name -> synchronization.Status
+	6,  // 5: synchronization.State.conflicts:type_name -> core.Conflict
+	1,  // 6: synchronization.State.alphaState:type_name -> synchronization.EndpointState
+	1,  // 7: synchronization.State.betaState:type_name -> synchronization.EndpointState
+	7,  // 8: synchronization.State.repositoryConflict:type_name -> core.RepositoryConflict
+	7,  // 9: synchronization.State.branchConflicts:type_name -> core.RepositoryConflict
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_synchronization_state_proto_init() }

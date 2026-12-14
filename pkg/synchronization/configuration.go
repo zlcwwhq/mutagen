@@ -151,6 +151,17 @@ func (c *Configuration) EnsureValid(endpointSpecific bool) error {
 		}
 	}
 
+	// Verify that branch ignores are valid, and unset for endpoint-specific
+	// configurations. Unlike other ignores, they only have one syntax. They're
+	// allowed without Git mode, in which case they have no effect, because the
+	// latter may be specified by a different configuration, and so that a
+	// global configuration can specify them for those sessions that use it.
+	if endpointSpecific && len(c.BranchIgnores) > 0 {
+		return errors.New("branch ignores cannot be specified on an endpoint-specific basis")
+	} else if _, err := NewBranchIgnorer(c.BranchIgnores); err != nil {
+		return err
+	}
+
 	// Verify that the permissions mode is unspecified or supported. Also
 	// determine the effective permissions mode for validating file and
 	// directory modes.
@@ -270,6 +281,7 @@ func (c *Configuration) Equal(other *Configuration) bool {
 		comparison.StringSlicesEqual(c.Ignores, other.Ignores) &&
 		c.IgnoreVCSMode == other.IgnoreVCSMode &&
 		c.GitMode == other.GitMode &&
+		comparison.StringSlicesEqual(c.BranchIgnores, other.BranchIgnores) &&
 		c.PermissionsMode == other.PermissionsMode &&
 		c.DefaultFileMode == other.DefaultFileMode &&
 		c.DefaultDirectoryMode == other.DefaultDirectoryMode &&
@@ -387,6 +399,10 @@ func MergeConfigurations(lower, higher *Configuration) *Configuration {
 	} else {
 		result.GitMode = lower.GitMode
 	}
+
+	// Merge branch ignores.
+	result.BranchIgnores = append(result.BranchIgnores, lower.BranchIgnores...)
+	result.BranchIgnores = append(result.BranchIgnores, higher.BranchIgnores...)
 
 	// Merge the permissions mode.
 	if !higher.PermissionsMode.IsDefault() {

@@ -1199,3 +1199,50 @@ func TestRunWithIndex(t *testing.T) {
 		t.Errorf("repository's index changed: %q", output)
 	}
 }
+
+// TestBranches tests that Branches lists branches with their commits, but
+// neither symbolic references nor other references.
+func TestBranches(t *testing.T) {
+	requireGit(t)
+	isolate(t)
+	directory := realTemporaryDirectory(t)
+	ctx := context.Background()
+	initializeRepository(t, directory, "--initial-branch=main")
+	if branches, err := Branches(ctx, directory); err != nil || len(branches) != 0 {
+		t.Errorf("incorrect branches without commits: %v, %v", branches, err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		output, err := runCommand(directory, args...)
+		if err != nil {
+			t.Fatal("unable to run Git:", err)
+		}
+		return output
+	}
+	run("commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "first")
+	first := run("rev-parse", "HEAD")
+	run("branch", "topic/a")
+	run("branch", "full\u3000width")
+	run("tag", "v1")
+	run("update-ref", "refs/remotes/origin/main", "HEAD")
+	run("symbolic-ref", "refs/heads/alias", "refs/heads/main")
+	run("symbolic-ref", "refs/heads/zz", "refs/heads/main")
+	run("commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "second")
+	second := run("rev-parse", "HEAD")
+	branches, err := Branches(ctx, directory)
+	if err != nil {
+		t.Fatal("unable to list branches:", err)
+	}
+	var actual []string
+	for _, branch := range branches {
+		actual = append(actual, branch.Name+" "+hex.EncodeToString(branch.Commit))
+	}
+	if expected := []string{"full\u3000width " + first, "main " + second, "topic/a " + first}; !slices.Equal(actual, expected) {
+		t.Errorf("incorrect branches: %q != %q", actual, expected)
+	}
+
+	// Anything but a repository is an error.
+	if _, err := Branches(ctx, realTemporaryDirectory(t)); err == nil {
+		t.Error("branches listed without a repository")
+	}
+}

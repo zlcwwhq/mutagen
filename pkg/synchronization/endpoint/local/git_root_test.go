@@ -166,7 +166,7 @@ func (f *rootFixture) follow(policy core.RepositoryPolicy, beforeTransition func
 	if receiver != nil {
 		result.transferred = true
 		counter := &countingReceiver{receiver: receiver}
-		result.supplyProblem, err = f.source.SupplyRepository(ctx, target.Commit, haves, counter)
+		result.supplyProblem, err = f.source.SupplyRepository(ctx, [][]byte{target.Commit}, haves, counter)
 		if err != nil {
 			f.t.Fatal("unable to supply:", err)
 		}
@@ -453,7 +453,7 @@ func TestEndpointGitModeRootFollow(t *testing.T) {
 
 		// A full pack is much larger.
 		full := &countingReceiver{}
-		if problem, err := f.source.SupplyRepository(context.Background(), follow.haves[0], nil, full); err != nil || problem != nil {
+		if problem, err := f.source.SupplyRepository(context.Background(), follow.haves[:1], nil, full); err != nil || problem != nil {
 			t.Fatal("unable to supply full pack:", problem, err)
 		} else if follow.packSize == 0 || follow.packSize*4 > full.size {
 			t.Errorf("pack isn't thin: %d bytes, full pack %d bytes", follow.packSize, full.size)

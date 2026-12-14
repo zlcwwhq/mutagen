@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/mutagen-io/mutagen/pkg/encoding"
@@ -219,6 +220,28 @@ func TestConfigurationGit(t *testing.T) {
 				t.Errorf("Git mode (%s) not encoded as expected: %s", mode, encoded)
 			}
 		}
+	}
+}
+
+// TestConfigurationBranchIgnores tests that branch ignore patterns are converted
+// to and from their internal representation and that they're encoded as
+// expected.
+func TestConfigurationBranchIgnores(t *testing.T) {
+	patterns := []string{"local/*"}
+	configuration := &Configuration{}
+	configuration.loadFromInternal(&synchronization.Configuration{BranchIgnores: patterns})
+	if internal := configuration.ToInternal(); !slices.Equal(internal.BranchIgnores, patterns) {
+		t.Error("incorrect internal branch ignores:", internal.BranchIgnores)
+	}
+	if encoded, err := json.Marshal(configuration); err != nil {
+		t.Fatal("unable to encode configuration:", err)
+	} else if !bytes.Contains(encoded, []byte(`"ignore":{"branches":["local/*"]}`)) {
+		t.Errorf("branch ignores not encoded as expected: %s", encoded)
+	}
+	if encoded, err := json.Marshal(&Configuration{}); err != nil {
+		t.Fatal("unable to encode configuration:", err)
+	} else if bytes.Contains(encoded, []byte(`"branches"`)) {
+		t.Errorf("missing branch ignores encoded: %s", encoded)
 	}
 }
 

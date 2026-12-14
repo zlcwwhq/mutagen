@@ -117,6 +117,10 @@ func TestListingIncludesCheckouts(t *testing.T) {
 			Ancestor: &Repository{Commit: strings.Repeat("0c", 20), Branch: "main"},
 			OneWay:   true,
 		},
+		Branches: []RepositoryConflict{
+			{Alpha: Repository{Commit: strings.Repeat("3a", 20), Branch: "a"}, Beta: Repository{Commit: strings.Repeat("4b", 20), Branch: "a"}},
+			{Alpha: Repository{Commit: strings.Repeat("5a", 20), Branch: "b"}, Beta: Repository{Commit: strings.Repeat("6b", 20), Branch: "b"}},
+		},
 	}
 	client, server := net.Pipe()
 	go RespondWithConflicts(server, sent, nil)

@@ -200,6 +200,14 @@ func (s *endpointServer) serve() error {
 			if err := s.serveTransitionRepository(request.TransitionRepository); err != nil {
 				return fmt.Errorf("unable to serve repository transition request: %w", err)
 			}
+		} else if request.StageCommits != nil {
+			if err := s.serveStageCommits(request.StageCommits); err != nil {
+				return fmt.Errorf("unable to serve commit staging request: %w", err)
+			}
+		} else if request.TransitionBranches != nil {
+			if err := s.serveTransitionBranches(request.TransitionBranches); err != nil {
+				return fmt.Errorf("unable to serve branch transition request: %w", err)
+			}
 		} else {
 			// TODO: Should we panic here? The request validation already
 			// ensures that one and only one message component is set, so we

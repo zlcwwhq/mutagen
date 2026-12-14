@@ -198,6 +198,13 @@ func (r *reporter) printEdge(report *remote.Report) {
 		}
 		r.section(heading, r.describeRepositoryConflict(conflict))
 	}
+	if branches := describeBranchConflicts(report); branches != nil {
+		heading := fmt.Sprintf("these Git branches conflict, so they aren't synchronized until both sides have the same commit (see %s --conflicts):", followUp)
+		if r.via != "" {
+			heading = fmt.Sprintf("on the edge to the %s, %s", centerName(r.via), heading)
+		}
+		r.section(heading, branches)
+	}
 	var problems, byDesign []string
 	for _, problem := range report.Problems {
 		line := fmt.Sprintf("%s (%s): %s",
@@ -304,6 +311,9 @@ func (r *reporter) printDestination(report *remote.Report) {
 			fmt.Sprintf("to resolve it, run %s, which explain how", there),
 		})
 	}
+	if branches := describeBranchConflicts(report); branches != nil {
+		r.section(edge+fmt.Sprintf("these Git branches conflict, so they aren't synchronized until both sides have the same commit (list them with remote --node %[2]s --conflicts on the %[1]s, or with remote --conflicts on %[2]s):", center, node), branches)
+	}
 	var problems, byDesign []string
 	for _, problem := range report.Problems {
 		side := node
@@ -359,6 +369,56 @@ func (r *reporter) describeRepositoryConflict(conflict *remote.RepositoryConflic
 		resolution = fmt.Sprintf("to resolve it, run %s (which keeps the files there; alpha never takes beta's commits)", remotely)
 	default:
 		resolution = fmt.Sprintf("to resolve it, run %s here (which keeps the files; alpha never takes beta's commits)", here)
+	}
+	return []string{description, resolution}
+}
+
+// describeBranchConflicts describes the branches that conflict in a report on
+// one line, or returns nil if there are none.
+func describeBranchConflicts(report *remote.Report) []string {
+	if len(report.BranchConflicts) == 0 {
+		return nil
+	}
+	names := make([]string, len(report.BranchConflicts))
+	for n, name := range report.BranchConflicts {
+		names[n] = neutralizeLine(name)
+	}
+	line := strings.Join(names, ", ")
+	if report.ExcludedBranchConflicts > 0 {
+		line += fmt.Sprintf(", and %d more", report.ExcludedBranchConflicts)
+	}
+	return []string{line}
+}
+
+// describeBranchConflict describes a conflict about a branch that isn't checked
+// out from the submitting endpoint's perspective on two lines, like
+// describeRepositoryConflict: its commits, and how to resolve the conflict,
+// either by merging one side's commit into the other's, or by giving up one of
+// them. Both sides have both commits. Only beta's branch can change in one-way
+// sessions.
+func (r *reporter) describeBranchConflict(conflict *remote.RepositoryConflict) []string {
+	local, opposite := orient(r.alpha, conflict.Alpha, conflict.Beta)
+	agreed := "they never agreed"
+	if conflict.Ancestor != nil {
+		agreed = "they last agreed on " + shortRepositoryCommit(conflict.Ancestor.Commit)
+	}
+	opposing, followUp := "remote", r.followUp
+	if r.via != "" {
+		opposing, followUp = centerName(r.via), followUpCommand("")
+	}
+	description := fmt.Sprintf("local at %s, %s at %s (%s)",
+		shortRepositoryCommit(local.Commit), opposing, shortRepositoryCommit(opposite.Commit), agreed)
+	branch := neutralizeLine(shellQuote(local.Branch))
+	here := fmt.Sprintf("git branch -f %s %s", branch, shortRepositoryCommit(opposite.Commit))
+	remotely := fmt.Sprintf("%s git branch -f %s %s", followUp, branch, shortRepositoryCommit(local.Commit))
+	var resolution string
+	switch {
+	case !conflict.OneWay:
+		resolution = fmt.Sprintf("to resolve it, merge commit %s into the branch here, or give up one side's commits with %s here or with %s", shortRepositoryCommit(opposite.Commit), here, remotely)
+	case r.alpha:
+		resolution = fmt.Sprintf("to resolve it, run %s (which gives up the commits there; alpha never takes beta's commits)", remotely)
+	default:
+		resolution = fmt.Sprintf("to resolve it, run %s here (which gives up the commits here; alpha never takes beta's commits)", here)
 	}
 	return []string{description, resolution}
 }

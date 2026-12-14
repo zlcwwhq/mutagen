@@ -13,7 +13,7 @@ type RepositoryReconciliation struct {
 	// or nil if they never have.
 	ancestor *Repository
 	// agreed is the commit and branch on which the repositories agree, if they
-	// do.
+	// do, including as the result of an action (see Complete).
 	agreed *Repository
 	// conflict describes the disagreement between the repositories, which is
 	// reported as a conflict if the actions can't resolve it, or immediately
@@ -40,7 +40,8 @@ func agreement(repository *Repository) *Repository {
 // never have), according to the synchronization mode. It returns nil if either
 // repository is unavailable, in which case the session leaves both alone and
 // keeps its ancestor and any conflict as they are until both can be compared
-// again.
+// again. If either repository has a branch checked out that the session ignores,
+// then neither follows the other, and there's no conflict.
 //
 // Repositories that agree on their commit and branch become the new ancestor.
 // If only one endpoint has a commit, then the other gets its commit and branch,
@@ -81,6 +82,12 @@ func ReconcileRepository(ancestor, alpha, beta *Repository, mode Synchronization
 	}
 	conflict := func() *RepositoryReconciliation {
 		result.immediate = true
+		return result
+	}
+
+	// If either repository has an ignored branch checked out, then HEADs are
+	// independent of each other until it has another one.
+	if alpha.GetBranchIgnored() || beta.GetBranchIgnored() {
 		return result
 	}
 
@@ -213,9 +220,11 @@ func (r *RepositoryReconciliation) Complete(alpha, beta *RepositoryResult) (*Rep
 	if alphaMoved && betaMoved {
 		return r.ancestor, nil
 	} else if alphaMoved {
-		return agreement(r.AlphaAction.Target), nil
+		r.agreed = agreement(r.AlphaAction.Target)
+		return r.agreed, nil
 	} else if betaMoved {
-		return agreement(r.BetaAction.Target), nil
+		r.agreed = agreement(r.BetaAction.Target)
+		return r.agreed, nil
 	}
 
 	// Commits that have diverged conflict. In one-way modes, beta's commit
@@ -229,4 +238,12 @@ func (r *RepositoryReconciliation) Complete(alpha, beta *RepositoryResult) (*Rep
 	// Otherwise, an action failed, or a repository is ahead of the other,
 	// which the other's action failed to fast-forward to.
 	return r.ancestor, nil
+}
+
+// Agreed returns the commit and branch that both repositories are known to have
+// checked out once the reconciliation is complete (see Complete), or nil if
+// they disagree, or if an action failed. Unlike the ancestor, it's never a
+// previous agreement.
+func (r *RepositoryReconciliation) Agreed() *Repository {
+	return r.agreed
 }

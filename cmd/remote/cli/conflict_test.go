@@ -1026,6 +1026,57 @@ func TestRepositoryConflictListing(t *testing.T) {
 	}
 }
 
+func TestBranchConflictListing(t *testing.T) {
+	// A conflict about a branch that isn't checked out is listed with what
+	// resolves it, which, in one-way sessions, is only possible on beta.
+	t.Setenv("MUTAGEN_DATA_DIRECTORY", t.TempDir())
+	ctx := context.Background()
+	root := t.TempDir()
+	ours := remote.Repository{Commit: strings.Repeat("1a", 20), Branch: "it's"}
+	theirs := remote.Repository{Commit: strings.Repeat("2b", 20), Branch: "it's"}
+	ancestor := &remote.Repository{Commit: strings.Repeat("0c", 20), Branch: "it's"}
+	here := `git branch -f 'it'\''s' 2b2b2b2b2b2b`
+	there := `remote git branch -f 'it'\''s' 1a1a1a1a1a1a`
+	for _, test := range []struct {
+		alpha, oneWay bool
+		resolution    string
+	}{
+		{true, false, "merge commit 2b2b2b2b2b2b into the branch here, or give up one side's commits with " + here + " here or with " + there},
+		{false, false, "merge commit 2b2b2b2b2b2b into the branch here, or give up one side's commits with " + here + " here or with " + there},
+		{true, true, "run " + there + " (which gives up the commits there; alpha never takes beta's commits)"},
+		{false, true, "run " + here + " here (which gives up the commits here; alpha never takes beta's commits)"},
+	} {
+		target := &remote.Target{Session: "session", Alpha: test.alpha, Root: root, Contained: true}
+		conflict := remote.RepositoryConflict{Alpha: ours, Beta: theirs, Ancestor: ancestor, OneWay: test.oneWay}
+		if !test.alpha {
+			conflict.Alpha, conflict.Beta = theirs, ours
+		}
+		listing := &remote.Listing{Branches: []remote.RepositoryConflict{conflict}}
+		var output, errorOutput strings.Builder
+		if err := renderConflicts(testRouter(ctx, root, nil, &errorOutput), &options{}, &output, listing, target); err != nil {
+			t.Fatal("unable to list conflicts:", err)
+		}
+		expected := ".git: branch it's conflicts, which remote can't resolve: " +
+			"local at 1a1a1a1a1a1a, remote at 2b2b2b2b2b2b (they last agreed on 0c0c0c0c0c0c); to resolve it, " + test.resolution + "\n"
+		if output.String() != expected {
+			t.Errorf("incorrect listing:\n%s\nexpected:\n%s", output.String(), expected)
+		}
+
+		// The JSON listing describes it as well.
+		output.Reset()
+		if err := renderConflicts(testRouter(ctx, root, nil, &errorOutput), &options{conflictOptions: conflictOptions{json: true}}, &output, listing, target); err != nil {
+			t.Fatal("unable to list conflicts as JSON:", err)
+		}
+		var listed struct{ Branches []listedRepositoryConflict }
+		if err := json.Unmarshal([]byte(output.String()), &listed); err != nil {
+			t.Fatal("unable to decode JSON listing:", err)
+		} else if len(listed.Branches) != 1 || listed.Branches[0].Local != ours || listed.Branches[0].Remote != theirs ||
+			*listed.Branches[0].Ancestor != *ancestor || !strings.Contains(listed.Branches[0].Resolution, test.resolution) {
+			t.Errorf("incorrect JSON branch conflicts: %+v", listed.Branches)
+		}
+	}
+}
+
 func TestSubmoduleConflictListing(t *testing.T) {
 	// A conflict between the commits that both sides checked out in a
 	// submodule is described by its commits, with what resolves it, both in

@@ -81,7 +81,8 @@ func (RepositoryPolicy) EnumDescriptor() ([]byte, []int) {
 	return file_synchronization_core_repository_proto_rawDescGZIP(), []int{0}
 }
 
-// RepositoryOutcome describes the outcome of a RepositoryAction.
+// RepositoryOutcome describes the outcome of a RepositoryAction or of a
+// RepositoryBranchAction, for which the branch takes the place of HEAD.
 type RepositoryOutcome int32
 
 const (
@@ -145,9 +146,10 @@ func (RepositoryOutcome) EnumDescriptor() ([]byte, []int) {
 // Repository describes the Git repository at an endpoint's synchronization
 // root in Git mode, which is the repository whose working tree the session
 // synchronizes. The session keeps the repositories at both endpoints at the
-// same commit and branch, while their other metadata (other branches, tags,
-// the index, stashes, configuration) stays with each endpoint. An endpoint
-// without a .git entry at its root has no Repository (nil).
+// same commit and branch, and it also synchronizes their other branches (see
+// RepositoryBranch), while their other metadata (tags, the index, stashes,
+// configuration) stays with each endpoint. An endpoint without a .git entry at
+// its root has no Repository (nil).
 type Repository struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Commit is the raw bytes of the commit that HEAD identifies (20 for
@@ -173,7 +175,11 @@ type Repository struct {
 	// progress there, or because the repository couldn't be examined. The
 	// other fields are then unreliable, and the session leaves both
 	// repositories alone until the endpoint reports none.
-	Unavailable   string `protobuf:"bytes,6,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
+	Unavailable string `protobuf:"bytes,6,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
+	// BranchIgnored indicates that HEAD refers to a branch that the session
+	// ignores (see Configuration.branchIgnores). Neither endpoint's HEAD then
+	// follows the other's, while other branches are still synchronized.
+	BranchIgnored bool `protobuf:"varint,7,opt,name=branchIgnored,proto3" json:"branchIgnored,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -250,6 +256,70 @@ func (x *Repository) GetUnavailable() string {
 	return ""
 }
 
+func (x *Repository) GetBranchIgnored() bool {
+	if x != nil {
+		return x.BranchIgnored
+	}
+	return false
+}
+
+// RepositoryBranch is a branch of the repository at an endpoint's
+// synchronization root, or the commit on which both endpoints last agreed for
+// it.
+type RepositoryBranch struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name is the short name of the branch (beneath refs/heads/).
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Commit is the raw bytes of the commit that the branch identifies.
+	Commit        []byte `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositoryBranch) Reset() {
+	*x = RepositoryBranch{}
+	mi := &file_synchronization_core_repository_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositoryBranch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositoryBranch) ProtoMessage() {}
+
+func (x *RepositoryBranch) ProtoReflect() protoreflect.Message {
+	mi := &file_synchronization_core_repository_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositoryBranch.ProtoReflect.Descriptor instead.
+func (*RepositoryBranch) Descriptor() ([]byte, []int) {
+	return file_synchronization_core_repository_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *RepositoryBranch) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RepositoryBranch) GetCommit() []byte {
+	if x != nil {
+		return x.Commit
+	}
+	return nil
+}
+
 // RepositoryAction is a change to the repository at an endpoint's
 // synchronization root, which moves its HEAD to the commit and branch of the
 // other endpoint's repository, or attaches a repository there if it has none.
@@ -273,7 +343,7 @@ type RepositoryAction struct {
 
 func (x *RepositoryAction) Reset() {
 	*x = RepositoryAction{}
-	mi := &file_synchronization_core_repository_proto_msgTypes[1]
+	mi := &file_synchronization_core_repository_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -285,7 +355,7 @@ func (x *RepositoryAction) String() string {
 func (*RepositoryAction) ProtoMessage() {}
 
 func (x *RepositoryAction) ProtoReflect() protoreflect.Message {
-	mi := &file_synchronization_core_repository_proto_msgTypes[1]
+	mi := &file_synchronization_core_repository_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -298,7 +368,7 @@ func (x *RepositoryAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepositoryAction.ProtoReflect.Descriptor instead.
 func (*RepositoryAction) Descriptor() ([]byte, []int) {
-	return file_synchronization_core_repository_proto_rawDescGZIP(), []int{1}
+	return file_synchronization_core_repository_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *RepositoryAction) GetOld() *Repository {
@@ -322,7 +392,87 @@ func (x *RepositoryAction) GetPolicy() RepositoryPolicy {
 	return RepositoryPolicy_Follow
 }
 
-// RepositoryResult is the result of applying a RepositoryAction.
+// RepositoryBranchAction is a change to a branch of the repository at an
+// endpoint's synchronization root, other than the one that HEAD refers to,
+// which RepositoryAction moves. It creates, moves, or deletes the branch.
+type RepositoryBranchAction struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name is the short name of the branch.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Old is the commit that the branch identified when the endpoint was
+	// scanned, or empty if the endpoint doesn't have the branch. The action is
+	// only applied if that's still the case.
+	Old []byte `protobuf:"bytes,2,opt,name=old,proto3" json:"old,omitempty"`
+	// Target is the commit that the branch should identify afterwards, or
+	// empty if the branch should be deleted.
+	Target []byte `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"`
+	// Policy specifies how the action is applied. Branches are always created
+	// and deleted with RepositoryPolicy_Follow.
+	Policy        RepositoryPolicy `protobuf:"varint,4,opt,name=policy,proto3,enum=core.RepositoryPolicy" json:"policy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositoryBranchAction) Reset() {
+	*x = RepositoryBranchAction{}
+	mi := &file_synchronization_core_repository_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositoryBranchAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositoryBranchAction) ProtoMessage() {}
+
+func (x *RepositoryBranchAction) ProtoReflect() protoreflect.Message {
+	mi := &file_synchronization_core_repository_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositoryBranchAction.ProtoReflect.Descriptor instead.
+func (*RepositoryBranchAction) Descriptor() ([]byte, []int) {
+	return file_synchronization_core_repository_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *RepositoryBranchAction) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RepositoryBranchAction) GetOld() []byte {
+	if x != nil {
+		return x.Old
+	}
+	return nil
+}
+
+func (x *RepositoryBranchAction) GetTarget() []byte {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *RepositoryBranchAction) GetPolicy() RepositoryPolicy {
+	if x != nil {
+		return x.Policy
+	}
+	return RepositoryPolicy_Follow
+}
+
+// RepositoryResult is the result of applying a RepositoryAction or a
+// RepositoryBranchAction.
 type RepositoryResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Outcome is the outcome of the action.
@@ -337,7 +487,7 @@ type RepositoryResult struct {
 
 func (x *RepositoryResult) Reset() {
 	*x = RepositoryResult{}
-	mi := &file_synchronization_core_repository_proto_msgTypes[2]
+	mi := &file_synchronization_core_repository_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -349,7 +499,7 @@ func (x *RepositoryResult) String() string {
 func (*RepositoryResult) ProtoMessage() {}
 
 func (x *RepositoryResult) ProtoReflect() protoreflect.Message {
-	mi := &file_synchronization_core_repository_proto_msgTypes[2]
+	mi := &file_synchronization_core_repository_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -362,7 +512,7 @@ func (x *RepositoryResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepositoryResult.ProtoReflect.Descriptor instead.
 func (*RepositoryResult) Descriptor() ([]byte, []int) {
-	return file_synchronization_core_repository_proto_rawDescGZIP(), []int{2}
+	return file_synchronization_core_repository_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RepositoryResult) GetOutcome() RepositoryOutcome {
@@ -383,7 +533,10 @@ func (x *RepositoryResult) GetProblem() *Problem {
 // endpoints' synchronization roots that the session can't resolve, such as
 // both endpoints having made commits since they last agreed. The working trees
 // are still synchronized, but HEAD isn't moved on either endpoint until both
-// have the same commit and branch.
+// have the same commit and branch. It also describes a disagreement about
+// another branch, in which case each repository is the one that would have the
+// branch checked out, and the branch isn't moved on either endpoint until both
+// have the same commit.
 type RepositoryConflict struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Ancestor is the commit and branch on which both endpoints last agreed, or
@@ -399,7 +552,7 @@ type RepositoryConflict struct {
 
 func (x *RepositoryConflict) Reset() {
 	*x = RepositoryConflict{}
-	mi := &file_synchronization_core_repository_proto_msgTypes[3]
+	mi := &file_synchronization_core_repository_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -411,7 +564,7 @@ func (x *RepositoryConflict) String() string {
 func (*RepositoryConflict) ProtoMessage() {}
 
 func (x *RepositoryConflict) ProtoReflect() protoreflect.Message {
-	mi := &file_synchronization_core_repository_proto_msgTypes[3]
+	mi := &file_synchronization_core_repository_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -424,7 +577,7 @@ func (x *RepositoryConflict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepositoryConflict.ProtoReflect.Descriptor instead.
 func (*RepositoryConflict) Descriptor() ([]byte, []int) {
-	return file_synchronization_core_repository_proto_rawDescGZIP(), []int{3}
+	return file_synchronization_core_repository_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RepositoryConflict) GetAncestor() *Repository {
@@ -452,7 +605,7 @@ var File_synchronization_core_repository_proto protoreflect.FileDescriptor
 
 const file_synchronization_core_repository_proto_rawDesc = "" +
 	"\n" +
-	"%synchronization/core/repository.proto\x12\x04core\x1a\"synchronization/core/problem.proto\"\x9e\x01\n" +
+	"%synchronization/core/repository.proto\x12\x04core\x1a\"synchronization/core/problem.proto\"\xc4\x01\n" +
 	"\n" +
 	"Repository\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\fR\x06commit\x12\x16\n" +
@@ -460,11 +613,20 @@ const file_synchronization_core_repository_proto_rawDesc = "" +
 	"\x03url\x18\x03 \x01(\tR\x03url\x12\x1a\n" +
 	"\bautoCRLF\x18\x04 \x01(\tR\bautoCRLF\x12\x10\n" +
 	"\x03eol\x18\x05 \x01(\tR\x03eol\x12 \n" +
-	"\vunavailable\x18\x06 \x01(\tR\vunavailable\"\x90\x01\n" +
+	"\vunavailable\x18\x06 \x01(\tR\vunavailable\x12$\n" +
+	"\rbranchIgnored\x18\a \x01(\bR\rbranchIgnored\">\n" +
+	"\x10RepositoryBranch\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06commit\x18\x02 \x01(\fR\x06commit\"\x90\x01\n" +
 	"\x10RepositoryAction\x12\"\n" +
 	"\x03old\x18\x01 \x01(\v2\x10.core.RepositoryR\x03old\x12(\n" +
 	"\x06target\x18\x02 \x01(\v2\x10.core.RepositoryR\x06target\x12.\n" +
-	"\x06policy\x18\x03 \x01(\x0e2\x16.core.RepositoryPolicyR\x06policy\"n\n" +
+	"\x06policy\x18\x03 \x01(\x0e2\x16.core.RepositoryPolicyR\x06policy\"\x86\x01\n" +
+	"\x16RepositoryBranchAction\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03old\x18\x02 \x01(\fR\x03old\x12\x16\n" +
+	"\x06target\x18\x03 \x01(\fR\x06target\x12.\n" +
+	"\x06policy\x18\x04 \x01(\x0e2\x16.core.RepositoryPolicyR\x06policy\"n\n" +
 	"\x10RepositoryResult\x121\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2\x17.core.RepositoryOutcomeR\aoutcome\x12'\n" +
 	"\aproblem\x18\x02 \x01(\v2\r.core.ProblemR\aproblem\"\x90\x01\n" +
@@ -497,30 +659,33 @@ func file_synchronization_core_repository_proto_rawDescGZIP() []byte {
 }
 
 var file_synchronization_core_repository_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_synchronization_core_repository_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_synchronization_core_repository_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_synchronization_core_repository_proto_goTypes = []any{
-	(RepositoryPolicy)(0),      // 0: core.RepositoryPolicy
-	(RepositoryOutcome)(0),     // 1: core.RepositoryOutcome
-	(*Repository)(nil),         // 2: core.Repository
-	(*RepositoryAction)(nil),   // 3: core.RepositoryAction
-	(*RepositoryResult)(nil),   // 4: core.RepositoryResult
-	(*RepositoryConflict)(nil), // 5: core.RepositoryConflict
-	(*Problem)(nil),            // 6: core.Problem
+	(RepositoryPolicy)(0),          // 0: core.RepositoryPolicy
+	(RepositoryOutcome)(0),         // 1: core.RepositoryOutcome
+	(*Repository)(nil),             // 2: core.Repository
+	(*RepositoryBranch)(nil),       // 3: core.RepositoryBranch
+	(*RepositoryAction)(nil),       // 4: core.RepositoryAction
+	(*RepositoryBranchAction)(nil), // 5: core.RepositoryBranchAction
+	(*RepositoryResult)(nil),       // 6: core.RepositoryResult
+	(*RepositoryConflict)(nil),     // 7: core.RepositoryConflict
+	(*Problem)(nil),                // 8: core.Problem
 }
 var file_synchronization_core_repository_proto_depIdxs = []int32{
 	2, // 0: core.RepositoryAction.old:type_name -> core.Repository
 	2, // 1: core.RepositoryAction.target:type_name -> core.Repository
 	0, // 2: core.RepositoryAction.policy:type_name -> core.RepositoryPolicy
-	1, // 3: core.RepositoryResult.outcome:type_name -> core.RepositoryOutcome
-	6, // 4: core.RepositoryResult.problem:type_name -> core.Problem
-	2, // 5: core.RepositoryConflict.ancestor:type_name -> core.Repository
-	2, // 6: core.RepositoryConflict.alpha:type_name -> core.Repository
-	2, // 7: core.RepositoryConflict.beta:type_name -> core.Repository
-	8, // [8:8] is the sub-list for method output_type
-	8, // [8:8] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	0, // 3: core.RepositoryBranchAction.policy:type_name -> core.RepositoryPolicy
+	1, // 4: core.RepositoryResult.outcome:type_name -> core.RepositoryOutcome
+	8, // 5: core.RepositoryResult.problem:type_name -> core.Problem
+	2, // 6: core.RepositoryConflict.ancestor:type_name -> core.Repository
+	2, // 7: core.RepositoryConflict.alpha:type_name -> core.Repository
+	2, // 8: core.RepositoryConflict.beta:type_name -> core.Repository
+	9, // [9:9] is the sub-list for method output_type
+	9, // [9:9] is the sub-list for method input_type
+	9, // [9:9] is the sub-list for extension type_name
+	9, // [9:9] is the sub-list for extension extendee
+	0, // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_synchronization_core_repository_proto_init() }
@@ -535,7 +700,7 @@ func file_synchronization_core_repository_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_synchronization_core_repository_proto_rawDesc), len(file_synchronization_core_repository_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

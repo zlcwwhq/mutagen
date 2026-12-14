@@ -53,7 +53,8 @@ func exportRepository(repository *core.Repository) Repository {
 
 // RepositoryConflict represents a disagreement between the commits and branches
 // of the repositories at the endpoints' synchronization roots in Git mode,
-// which synchronization can't resolve.
+// which synchronization can't resolve. It also represents a disagreement about
+// the commit of a branch that isn't checked out, as if it were.
 type RepositoryConflict struct {
 	// Ancestor is the commit and branch on which the repositories last agreed,
 	// if they ever have.

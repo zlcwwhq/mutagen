@@ -5,8 +5,8 @@ Git mode makes a session follow the conventions of Git working trees:
 - `.gitignore` files decide what's synchronized, so `ignore.paths` no longer
   needs to repeat them.
 - `.git` entries are never synchronized as files.
-- Every endpoint has the root repository at the same commit and branch, so Git
-  works on all of them.
+- Every endpoint has the root repository at the same commit and branch, with the
+  same other branches, so Git works on all of them.
 - Submodules have their files synchronized, and the other endpoint follows the
   commit that they have checked out.
 
@@ -19,6 +19,7 @@ It's disabled by default.
 - [Ignores](#ignores)
 - [Changing rules](#changing-rules)
 - [Root repository](#root-repository)
+- [Branches](#branches)
 - [Submodules](#submodules)
 - [Nested repositories](#nested-repositories)
 - [Warnings](#warnings)
@@ -91,9 +92,10 @@ file that a rule ignores, and a rule can't unignore what a pattern ignores.
 **`.git` is never synchronized.** Entries named `.git` (files, as used by
 submodules and worktrees, as well as directories) can't be unignored, and
 neither can names that Windows or macOS treat as `.git`, such as `.git.` and
-`git~1`, which Git refuses to track. The root repository's commit and branch
+`git~1`, which Git refuses to track. The root repository's commit and branches
 are synchronized instead, and so is a submodule's commit; see
-[Root repository](#root-repository) and [Submodules](#submodules).
+[Root repository](#root-repository), [Branches](#branches), and
+[Submodules](#submodules).
 
 **Tracked files that rules ignore** aren't synchronized either. The endpoint
 that has the repository reports a problem that suggests the `ignore.paths`
@@ -152,9 +154,9 @@ directory until it's fixed.
 The working tree of the repository at the synchronization root is synchronized
 like any other content, and every endpoint has the repository at the same
 commit and branch, so `git status`, `git log`, `git diff`, and `git commit` work
-on all of them. Only `HEAD` is kept the same: its commit and the branch that it
-names. Other branches, tags, the index, stashes, hooks, and configuration stay
-on each endpoint.
+on all of them. `HEAD` is kept the same, i.e. its commit and the branch that it
+names, and so are the [other branches](#branches). Tags, the index, stashes,
+hooks, and configuration stay on each endpoint.
 
 **An endpoint without `.git` at its root gets one,** with the other endpoint's
 commit and its history, checked out on the same branch (or detached), and the
@@ -180,7 +182,7 @@ to be pushed, and the repository doesn't need an `origin`.
   cherry-pick, or a commit whose message is being edited), or another Git
   command holds the index of the endpoint that would follow, `HEAD` stays, with
   a warning, and follows once that's over. So the other endpoint doesn't follow
-  each step of a rebase.
+  each step of a rebase. Other branches wait for an operation in progress too.
 
 ### Diverging commits
 
@@ -219,6 +221,90 @@ by a `git switch` to the other endpoint's branch if the branches differ.
 - The first copy to an endpoint without `.git` transfers the whole history.
 - Filters such as Git LFS's must be installed on both endpoints for `git status`
   to agree.
+
+
+## Branches
+
+The root repository's other branches, those that `HEAD` doesn't name, are
+synchronized as well, together with their commits. Create a branch and commit on
+it on one endpoint, and the other has both, whether or not the branch is still
+checked out or was ever pushed.
+
+- A branch that one endpoint creates, moves, or deletes is created, moved, or
+  deleted on the other. Renaming a branch deletes one and creates another.
+- If one endpoint deletes a branch that the other has moved since they last
+  agreed, then the branch is kept, and created again where it was deleted.
+- In one-way modes, only beta's branches change. Branches that only beta has
+  stay there, and those that it deletes are created again.
+- When a session starts, such as after an upgrade from a release that didn't
+  synchronize branches, each endpoint gets the branches that only the other has.
+  Nothing is deleted, since the endpoints haven't agreed on any branch yet.
+- If an endpoint's repository is replaced, such as by a new clone, then branches
+  with commits that the new repository doesn't have are created there again,
+  rather than deleted on the other endpoint. Those whose commits it has, such as
+  from remote-tracking branches, count as deleted, so recreate the session
+  instead if you want to keep them.
+- To undo a deletion, run `git branch <name> <commit>` on either endpoint, with
+  the commit that Git printed when it deleted the branch. Both endpoints keep
+  the commit until Git prunes it, which by default takes at least two weeks.
+
+Tags, remote-tracking branches, and the upstreams configured for branches aren't
+synchronized, and neither are the branches of submodules.
+
+### Ignoring branches
+
+List patterns under `ignore.branches`, or pass `--ignore-branch` to
+`mutagen sync create`, to keep branches on the endpoint that has them:
+
+```yaml
+sync:
+  code:
+    alpha: "."
+    beta: "server:~/project"
+    git: enabled
+    ignore:
+      branches: ["local/*"]
+```
+
+- A pattern matches a branch's whole name, and as with `git branch --list`, `*`
+  also matches slashes: `local/*` matches `local/a` and `local/a/b`, but not
+  `local`.
+- `!pattern` synchronizes branches that earlier patterns ignore, and the last
+  pattern that matches decides: `["*", "!main"]` synchronizes only `main`.
+- Patterns apply to the whole session, and can't be set for one endpoint. In a
+  star, set them under `star.sync`. Like `ignore.paths`, they're added to those
+  in the defaults and the global configuration.
+- While an endpoint has an ignored branch checked out, neither `HEAD` follows
+  the other, and `mutagen sync list` shows a warning. Files and other branches
+  are still synchronized. `HEAD` is synchronized again once a branch that isn't
+  ignored is checked out.
+
+### Diverging branches
+
+If both endpoints move a branch before either follows the other, the one whose
+commit contains the other's wins, as for [`HEAD`](#diverging-commits).
+Otherwise, the branch is a conflict in the same modes, and stays as it is on
+each endpoint until both have the same commit, while everything else is
+synchronized.
+`mutagen sync list -l` shows both commits, and `remote --conflicts` also how to
+resolve it. Each endpoint has the other's commit, so either merge them on one
+endpoint, or give up one side's commits:
+
+```sh
+git switch topic && git merge <the other endpoint's commit>
+git branch -f topic <the other endpoint's commit>   # gives up the commits here
+```
+
+### Checked-out branches
+
+A branch that's checked out somewhere isn't changed underneath it:
+
+- If only one endpoint's root has a branch checked out, such as while the
+  endpoints' `HEAD`s conflict, then the branch isn't changed there until the
+  root has another branch checked out.
+- If a branch is checked out in a linked worktree (`git worktree`) on the
+  endpoint where it would change, then it stays there, and that endpoint reports
+  a problem that names the worktree.
 
 
 ## Submodules
@@ -351,10 +437,11 @@ problem:
 ## Warnings
 
 `mutagen sync list` reports what Git mode doesn't synchronize: tracked files
-and incoming paths that rules ignore. What's left out by design is a warning
-rather than a problem. `remote` prints it after each flush, under its own
-heading (`this content isn't synchronized, by design`), without preventing
-commands, and it doesn't affect what `remote --conflicts` says about
+and incoming paths that rules ignore, and a `HEAD` that waits for a Git
+operation or that has an ignored branch checked out. What's left out by design
+is a warning rather than a problem. `remote` prints it after each flush, under
+its own heading (`this content isn't synchronized, by design`), without
+preventing commands, and it doesn't affect what `remote --conflicts` says about
 conflicts.
 
 
@@ -370,8 +457,9 @@ system where it runs:
   path.
 - Directories that rules ignore require an explicit `--cwd`.
 
-`remote --conflicts` also lists a disagreement between the root repositories
-(see [Diverging commits](#diverging-commits)).
+`remote --conflicts` also lists disagreements between the root repositories
+(see [Diverging commits](#diverging-commits) and
+[Diverging branches](#diverging-branches)).
 
 See [Remote commands](remote.md#ignored-paths).
 

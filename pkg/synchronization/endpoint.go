@@ -8,14 +8,16 @@ import (
 )
 
 // RepositoryReceiver receives a pack of Git objects for the repository at an
-// endpoint's synchronization root (see Endpoint.StageRepository).
+// endpoint's synchronization root (see Endpoint.StageRepository and
+// Endpoint.StageCommits).
 type RepositoryReceiver interface {
 	// Receive receives the next part of the pack.
 	Receive(data []byte) error
 	// Finish ends the pack. A non-empty problem means that the supplier
 	// couldn't produce the pack, in which case the receiver discards what it
 	// has received. Failures to store the pack aren't errors: they leave the
-	// endpoint without the objects, which TransitionRepository reports.
+	// endpoint without the objects, which TransitionRepository and
+	// TransitionBranches report.
 	Finish(problem string) error
 }
 
@@ -106,20 +108,37 @@ type Endpoint interface {
 	// should be considered tainted, like after a failed rsync receiver.
 	StageRepository(ctx context.Context, action *core.RepositoryAction) ([][]byte, RepositoryReceiver, error)
 
-	// SupplyRepository writes a pack with the objects that a commit needs in
-	// the repository at the endpoint's synchronization root, apart from those
+	// StageCommits prepares the endpoint, in Git mode, to apply actions to the
+	// branches of the repository at its synchronization root (see
+	// TransitionBranches) by receiving the Git objects that the specified
+	// commits need. It returns those of the commits that the endpoint is
+	// missing, the commits that it has, whose history a supplier can leave
+	// out, and a receiver for a pack of the missing commits. The receiver is
+	// nil if there are none, or if it couldn't be created, in which case
+	// TransitionBranches reports the problem, and it's otherwise subject to the
+	// same rules as StageRepository's.
+	StageCommits(ctx context.Context, commits [][]byte) ([][]byte, [][]byte, RepositoryReceiver, error)
+
+	// SupplyRepository writes a pack with the objects that commits need in the
+	// repository at the endpoint's synchronization root, apart from those
 	// that the specified commits (which the receiving endpoint has) provide, to
 	// a receiver, and then finishes the receiver. Commits that the endpoint
 	// doesn't have are ignored. If the endpoint can't produce the pack (such as
 	// because its repository is shallow), then it finishes the receiver with a
 	// problem, which it also returns, rather than failing.
-	SupplyRepository(ctx context.Context, commit []byte, haves [][]byte, receiver RepositoryReceiver) (*core.Problem, error)
+	SupplyRepository(ctx context.Context, commits, haves [][]byte, receiver RepositoryReceiver) (*core.Problem, error)
 
 	// TransitionRepository applies an action to the repository at the
 	// endpoint's synchronization root in Git mode, using the objects that
 	// StageRepository received. Failures to apply the action are reported in
 	// the result rather than as errors.
 	TransitionRepository(ctx context.Context, action *core.RepositoryAction) (*core.RepositoryResult, error)
+
+	// TransitionBranches applies actions to branches of the repository at the
+	// endpoint's synchronization root in Git mode, using the objects that
+	// StageCommits received. It returns the results of the actions, in the same
+	// order, which report failures to apply them.
+	TransitionBranches(ctx context.Context, actions []*core.RepositoryBranchAction) ([]*core.RepositoryResult, error)
 
 	// Shutdown terminates any resources associated with the endpoint. For local
 	// endpoints, Shutdown will not preempt calls, but for remote endpoints it

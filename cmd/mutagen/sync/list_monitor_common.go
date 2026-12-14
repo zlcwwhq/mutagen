@@ -318,6 +318,19 @@ func printRepositoryConflict(conflict *core.RepositoryConflict) {
 	)
 }
 
+// printBranchConflicts prints the conflicts between branches of those
+// repositories that aren't checked out.
+func printBranchConflicts(conflicts []*core.RepositoryConflict) {
+	color.Red("Branch conflicts:\n")
+	for _, conflict := range conflicts {
+		color.Red("\t%s: alpha at %x, beta at %x\n",
+			terminal.NeutralizeControlCharacters(conflict.Alpha.Branch),
+			conflict.Alpha.Commit[:min(len(conflict.Alpha.Commit), 6)],
+			conflict.Beta.Commit[:min(len(conflict.Beta.Commit), 6)],
+		)
+	}
+}
+
 // printSession prints the configuration and status of a synchronization
 // session and its endpoints.
 func printSession(state *synchronization.State, mode common.SessionDisplayMode) {
@@ -454,6 +467,14 @@ func printSession(state *synchronization.State, mode common.SessionDisplayMode) 
 		}
 		fmt.Println("\tGit mode:", gitModeDescription)
 
+		// Print branch ignores, which few sessions have.
+		if len(configuration.BranchIgnores) > 0 {
+			fmt.Println("\tIgnored branches:")
+			for _, p := range configuration.BranchIgnores {
+				fmt.Printf("\t\t%s\n", terminal.NeutralizeControlCharacters(p))
+			}
+		}
+
 		// Compute and print permissions mode.
 		permissionsModeDescription := configuration.PermissionsMode.Description()
 		if configuration.PermissionsMode.IsDefault() {
@@ -527,6 +548,15 @@ func printSession(state *synchronization.State, mode common.SessionDisplayMode) 
 	// Print the repository conflict, if any.
 	if state.RepositoryConflict != nil {
 		printRepositoryConflict(state.RepositoryConflict)
+	}
+
+	// Print branch conflicts, if any.
+	if len(state.BranchConflicts) > 0 {
+		if mode == common.SessionDisplayModeList {
+			color.Red("Branch conflicts: %d\n", len(state.BranchConflicts))
+		} else if mode == common.SessionDisplayModeListLong {
+			printBranchConflicts(state.BranchConflicts)
+		}
 	}
 
 	// Print the last error, if any.

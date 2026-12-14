@@ -350,3 +350,27 @@ func TestReporterAcrossEdges(t *testing.T) {
 		t.Fatal("incorrect conflict paths:", paths)
 	}
 }
+
+func TestReporterBranchConflicts(t *testing.T) {
+	// Branches that conflict are named on one line, which refers to the listing
+	// that explains how to resolve them.
+	var output strings.Builder
+	report := &remote.Report{BranchConflicts: []string{"a", "b/c"}, ExcludedBranchConflicts: 3}
+	newReporter(&output, &remote.Target{Alpha: true}, "remote").print(report)
+	expected := "remote: warning: these Git branches conflict, so they aren't synchronized until both sides have the same commit (see remote --conflicts):\n" +
+		"remote:   a, b/c, and 3 more\n"
+	if output.String() != expected {
+		t.Errorf("incorrect report:\n%s\nexpected:\n%s", output.String(), expected)
+	}
+
+	// Those of a destination's edge are resolved there.
+	output.Reset()
+	target := &remote.Target{Alpha: false, Node: "gpu", Via: "local"}
+	newReporter(&output, target, "remote --node gpu").print(&remote.Report{Destination: &remote.Report{BranchConflicts: []string{"a"}}})
+	expected = "remote: warning: on gpu's edge with the center local, these Git branches conflict, so they aren't synchronized until both sides have the same commit " +
+		"(list them with remote --node gpu --conflicts on the center local, or with remote --conflicts on gpu):\n" +
+		"remote:   a\n"
+	if output.String() != expected {
+		t.Errorf("incorrect destination report:\n%s\nexpected:\n%s", output.String(), expected)
+	}
+}

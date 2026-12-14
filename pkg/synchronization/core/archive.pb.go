@@ -36,7 +36,11 @@ type Archive struct {
 	// endpoints' synchronization roots last agreed in Git mode, or nil if they
 	// never have. It's only set in the archive that stores a session's
 	// ancestor, not in the archives that wrap transition results.
-	Repository    *Repository `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	Repository *Repository `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	// Branches are the commits on which the endpoints last agreed for each
+	// branch of those repositories, sorted by name. Like Repository, they're
+	// only set in the archive that stores a session's ancestor.
+	Branches      []*RepositoryBranch `protobuf:"bytes,3,rep,name=branches,proto3" json:"branches,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -85,16 +89,24 @@ func (x *Archive) GetRepository() *Repository {
 	return nil
 }
 
+func (x *Archive) GetBranches() []*RepositoryBranch {
+	if x != nil {
+		return x.Branches
+	}
+	return nil
+}
+
 var File_synchronization_core_archive_proto protoreflect.FileDescriptor
 
 const file_synchronization_core_archive_proto_rawDesc = "" +
 	"\n" +
-	"\"synchronization/core/archive.proto\x12\x04core\x1a synchronization/core/entry.proto\x1a%synchronization/core/repository.proto\"b\n" +
+	"\"synchronization/core/archive.proto\x12\x04core\x1a synchronization/core/entry.proto\x1a%synchronization/core/repository.proto\"\x96\x01\n" +
 	"\aArchive\x12%\n" +
 	"\acontent\x18\x01 \x01(\v2\v.core.EntryR\acontent\x120\n" +
 	"\n" +
 	"repository\x18\x02 \x01(\v2\x10.core.RepositoryR\n" +
-	"repositoryB8Z6github.com/mutagen-io/mutagen/pkg/synchronization/coreb\x06proto3"
+	"repository\x122\n" +
+	"\bbranches\x18\x03 \x03(\v2\x16.core.RepositoryBranchR\bbranchesB8Z6github.com/mutagen-io/mutagen/pkg/synchronization/coreb\x06proto3"
 
 var (
 	file_synchronization_core_archive_proto_rawDescOnce sync.Once
@@ -110,18 +122,20 @@ func file_synchronization_core_archive_proto_rawDescGZIP() []byte {
 
 var file_synchronization_core_archive_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_synchronization_core_archive_proto_goTypes = []any{
-	(*Archive)(nil),    // 0: core.Archive
-	(*Entry)(nil),      // 1: core.Entry
-	(*Repository)(nil), // 2: core.Repository
+	(*Archive)(nil),          // 0: core.Archive
+	(*Entry)(nil),            // 1: core.Entry
+	(*Repository)(nil),       // 2: core.Repository
+	(*RepositoryBranch)(nil), // 3: core.RepositoryBranch
 }
 var file_synchronization_core_archive_proto_depIdxs = []int32{
 	1, // 0: core.Archive.content:type_name -> core.Entry
 	2, // 1: core.Archive.repository:type_name -> core.Repository
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	3, // 2: core.Archive.branches:type_name -> core.RepositoryBranch
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_synchronization_core_archive_proto_init() }

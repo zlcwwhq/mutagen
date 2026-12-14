@@ -113,7 +113,12 @@ message Configuration {
     // combined with an explicit VCS ignore mode of "propagate".
     GitMode gitMode = 35;
 
-    // Fields 36-60 are reserved for future ignore configuration parameters.
+    // BranchIgnores specifies patterns for the names of the branches that Git
+    // mode doesn't synchronize (see NewBranchIgnorer). They have no effect
+    // without Git mode.
+    repeated string branchIgnores = 36;
+
+    // Fields 37-60 are reserved for future ignore configuration parameters.
 
 
     // Permissions configuration parameters (fields 61-80).

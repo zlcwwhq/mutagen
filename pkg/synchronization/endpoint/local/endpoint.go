@@ -101,6 +101,10 @@ type endpoint struct {
 	// gitMode indicates whether or not the session is in Git mode. This field
 	// is static and thus safe for concurrent reads.
 	gitMode bool
+	// branchIgnorer determines whether or not the session ignores a branch in
+	// Git mode (see synchronization.NewBranchIgnorer). This field is static and
+	// thus safe for concurrent use.
+	branchIgnorer func(string) bool
 	// gitProvider is the provider used to operate on submodules, which is only
 	// set in Git mode. This field is static and the provider is safe for
 	// concurrent usage.
@@ -224,12 +228,12 @@ type endpoint struct {
 	// hasher, which background scans use without coordinating with Transition.
 	transitionHasher hash.Hash
 	// repositoryReceiver is the receiver returned by the last call to
-	// StageRepository, if it hasn't been finished yet. Like stager, it's only
-	// used by the methods of Endpoint (and by Shutdown).
+	// StageRepository or StageCommits, if it hasn't been finished yet. Like
+	// stager, it's only used by the methods of Endpoint (and by Shutdown).
 	repositoryReceiver *repositoryReceiver
 	// repositoryProblem explains why the objects that the last call to
-	// StageRepository requested didn't arrive, if they didn't, for use by
-	// TransitionRepository.
+	// StageRepository or StageCommits requested didn't arrive, if they didn't,
+	// for use by TransitionRepository or TransitionBranches.
 	repositoryProblem string
 }
 
@@ -321,8 +325,13 @@ func NewEndpoint(
 		return nil, err
 	}
 
-	// Determine whether or not the session is in Git mode.
+	// Determine whether or not the session is in Git mode, and create the
+	// function that determines which branches it ignores.
 	gitMode := synchronization.GitModeEnabled(configuration, version)
+	branchIgnorer, err := synchronization.NewBranchIgnorer(configuration.BranchIgnores)
+	if err != nil {
+		return nil, err
+	}
 
 	// Track whether or not any non-default ownership or directory permissions
 	// are set. We don't care about non-default file permissions since we're
@@ -509,6 +518,7 @@ func NewEndpoint(
 		hasher:                       hasherFactory(),
 		cache:                        cache,
 		ignorer:                      ignorer,
+		branchIgnorer:                branchIgnorer,
 		stager: staging.NewStager(
 			stagingRoot,
 			hideStagingRoot,
@@ -830,12 +840,13 @@ func (e *endpoint) watchPoll(ctx context.Context, pollingInterval uint32, nonRec
 		// In Git mode, a commit or a change of branch in the repository at the
 		// root doesn't change anything that scans see, since the root's Git
 		// directory isn't scanned, but the session still has to propagate it,
-		// so we check whether what HEAD identifies has changed as well. This is
-		// subject to the same treatment of the first iteration as the scan.
+		// so we check whether what HEAD and the branches identify has changed as
+		// well. This is subject to the same treatment of the first iteration as
+		// the scan.
 		if e.gitMode {
 			head := e.rootHeadFingerprint(ctx)
 			if head != previousHead {
-				logger.Debug("HEAD changed in the repository at the root")
+				logger.Debug("HEAD or a branch changed in the repository at the root")
 				modified = true
 			}
 			previousHead = head
@@ -1230,6 +1241,10 @@ func (e *endpoint) Scan(ctx context.Context, _ *core.Entry, submodules map[strin
 			return nil, err, false
 		}
 		warnings = append(warnings, e.gitWarnings(ctx, snapshot)...)
+		repository, branches := e.rootRepository(ctx)
+		if warning := rootRepositoryWarning(repository); warning != nil {
+			warnings = append(warnings, warning)
+		}
 		if len(warnings) > 0 {
 			snapshot = snapshot.WithWarnings(warnings)
 		}
@@ -1239,8 +1254,8 @@ func (e *endpoint) Scan(ctx context.Context, _ *core.Entry, submodules map[strin
 		if len(statuses) > 0 {
 			snapshot = snapshot.WithSubmoduleStatuses(statuses)
 		}
-		if repository := e.rootRepository(ctx); repository != nil {
-			snapshot = snapshot.WithRepository(repository)
+		if repository != nil {
+			snapshot = snapshot.WithRepository(repository, branches)
 		}
 	}
 
