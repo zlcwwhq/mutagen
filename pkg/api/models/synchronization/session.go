@@ -70,6 +70,9 @@ type SessionState struct {
 	// RepositoryConflict is the conflict between the repositories at the
 	// endpoints' synchronization roots in Git mode, if any.
 	RepositoryConflict *RepositoryConflict `json:"repositoryConflict,omitempty"`
+	// BranchConflicts are the conflicts between branches of those repositories
+	// that aren't checked out, sorted by the names of the branches.
+	BranchConflicts []RepositoryConflict `json:"branchConflicts,omitempty"`
 }
 
 // loadFromInternal sets a session to match an internal Protocol Buffers session
@@ -121,6 +124,9 @@ func (s *Session) loadFromInternal(state *synchronization.State) {
 			Conflicts:          exportConflicts(state.Conflicts),
 			ExcludedConflicts:  state.ExcludedConflicts,
 			RepositoryConflict: exportRepositoryConflict(state.RepositoryConflict),
+		}
+		for _, conflict := range state.BranchConflicts {
+			s.BranchConflicts = append(s.BranchConflicts, *exportRepositoryConflict(conflict))
 		}
 	}
 }

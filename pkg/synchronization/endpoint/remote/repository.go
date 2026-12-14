@@ -110,9 +110,9 @@ func (c *endpointClient) StageRepository(_ context.Context, action *core.Reposit
 }
 
 // SupplyRepository implements synchronization.Endpoint.SupplyRepository.
-func (c *endpointClient) SupplyRepository(ctx context.Context, commit []byte, haves [][]byte, receiver synchronization.RepositoryReceiver) (*core.Problem, error) {
+func (c *endpointClient) SupplyRepository(ctx context.Context, commits, haves [][]byte, receiver synchronization.RepositoryReceiver) (*core.Problem, error) {
 	// Create and send the repository supply request.
-	request := &EndpointRequest{SupplyRepository: &SupplyRepositoryRequest{Commit: commit, Haves: haves}}
+	request := &EndpointRequest{SupplyRepository: &SupplyRepositoryRequest{Commits: commits, Haves: haves}}
 	if err := c.encodeAndFlush(request); err != nil {
 		return nil, fmt.Errorf("unable to send repository supply request: %w", err)
 	}
@@ -161,6 +161,54 @@ func (c *endpointClient) TransitionRepository(_ context.Context, action *core.Re
 	return response.Result, nil
 }
 
+// StageCommits implements synchronization.Endpoint.StageCommits.
+func (c *endpointClient) StageCommits(_ context.Context, commits [][]byte) ([][]byte, [][]byte, synchronization.RepositoryReceiver, error) {
+	// Create and send the commit staging request.
+	request := &EndpointRequest{StageCommits: &StageCommitsRequest{Commits: commits}}
+	if err := c.encodeAndFlush(request); err != nil {
+		return nil, nil, nil, fmt.Errorf("unable to send commit staging request: %w", err)
+	}
+
+	// Receive the response and check for remote errors.
+	response := &StageCommitsResponse{}
+	if err := c.decoder.Decode(response); err != nil {
+		return nil, nil, nil, fmt.Errorf("unable to receive commit staging response: %w", err)
+	} else if err = response.ensureValid(); err != nil {
+		return nil, nil, nil, fmt.Errorf("invalid commit staging response: %w", err)
+	} else if response.Error != "" {
+		return nil, nil, nil, fmt.Errorf("remote error: %s", response.Error)
+	}
+
+	// If the remote expects a pack, then create a receiver that transmits it.
+	if !response.Receive {
+		return response.Missing, response.Haves, nil, nil
+	}
+	return response.Missing, response.Haves, &protobufRepositoryEncoder{encoder: c.encoder, flusher: c.flusher}, nil
+}
+
+// TransitionBranches implements synchronization.Endpoint.TransitionBranches.
+// Like TransitionRepository, it can't be cancelled.
+func (c *endpointClient) TransitionBranches(_ context.Context, actions []*core.RepositoryBranchAction) ([]*core.RepositoryResult, error) {
+	// Create and send the branch transition request.
+	request := &EndpointRequest{TransitionBranches: &TransitionBranchesRequest{Actions: actions}}
+	if err := c.encodeAndFlush(request); err != nil {
+		return nil, fmt.Errorf("unable to send branch transition request: %w", err)
+	}
+
+	// Receive the response and check for remote errors.
+	response := &TransitionBranchesResponse{}
+	if err := c.decoder.Decode(response); err != nil {
+		return nil, fmt.Errorf("unable to receive branch transition response: %w", err)
+	} else if err = response.ensureValid(len(actions)); err != nil {
+		return nil, fmt.Errorf("invalid branch transition response: %w", err)
+	} else if response.Error != "" {
+		return nil, fmt.Errorf("remote error: %s", response.Error)
+	}
+
+	// Success.
+	return response.Results, nil
+}
+
 // serveStageRepository serves a repository staging request.
 func (s *endpointServer) serveStageRepository(request *StageRepositoryRequest) error {
 	// Ensure the request is valid.
@@ -202,7 +250,7 @@ func (s *endpointServer) serveSupplyRepository(request *SupplyRepositoryRequest)
 
 	// Supply the pack.
 	encoder := &protobufRepositoryEncoder{encoder: s.encoder, flusher: s.flusher}
-	problem, err := s.endpoint.SupplyRepository(context.Background(), request.Commit, request.Haves, encoder)
+	problem, err := s.endpoint.SupplyRepository(context.Background(), request.Commits, request.Haves, encoder)
 	if encoder.error != nil {
 		return fmt.Errorf("unable to transmit pack: %w", encoder.error)
 	}
@@ -250,6 +298,60 @@ func (s *endpointServer) serveTransitionRepository(request *TransitionRepository
 	}
 	if err := s.encodeAndFlush(response); err != nil {
 		return fmt.Errorf("unable to send repository transition response: %w", err)
+	}
+
+	// Success.
+	return nil
+}
+
+// serveStageCommits serves a commit staging request.
+func (s *endpointServer) serveStageCommits(request *StageCommitsRequest) error {
+	// Ensure the request is valid.
+	if err := request.ensureValid(); err != nil {
+		return fmt.Errorf("invalid commit staging request: %w", err)
+	}
+
+	// Begin staging.
+	missing, haves, receiver, err := s.endpoint.StageCommits(context.Background(), request.Commits)
+	if err != nil {
+		s.encodeAndFlush(&StageCommitsResponse{Error: err.Error()})
+		return fmt.Errorf("unable to begin commit staging: %w", err)
+	}
+
+	// Send the response.
+	response := &StageCommitsResponse{Missing: missing, Haves: haves, Receive: receiver != nil}
+	if err = s.encodeAndFlush(response); err != nil {
+		return fmt.Errorf("unable to send commit staging response: %w", err)
+	}
+
+	// If a pack is expected, then the client sends it next, which we forward
+	// to the receiver.
+	if receiver != nil {
+		if err = receiveRepositoryChunks(context.Background(), s.decoder, receiver); err != nil {
+			return fmt.Errorf("unable to receive pack: %w", err)
+		}
+	}
+
+	// Success.
+	return nil
+}
+
+// serveTransitionBranches serves a branch transition request.
+func (s *endpointServer) serveTransitionBranches(request *TransitionBranchesRequest) error {
+	// Ensure the request is valid.
+	if err := request.ensureValid(); err != nil {
+		return fmt.Errorf("invalid branch transition request: %w", err)
+	}
+
+	// Apply the actions and send the response.
+	response := &TransitionBranchesResponse{}
+	if results, err := s.endpoint.TransitionBranches(context.Background(), request.Actions); err != nil {
+		response.Error = err.Error()
+	} else {
+		response.Results = results
+	}
+	if err := s.encodeAndFlush(response); err != nil {
+		return fmt.Errorf("unable to send branch transition response: %w", err)
 	}
 
 	// Success.

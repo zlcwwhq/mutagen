@@ -52,17 +52,18 @@ func unavailableRootRepository(reason string) *core.Repository {
 }
 
 // rootRepository examines the repository at the root for a scan in Git mode
-// (see core.Snapshot.Repository). If there's a repository, but it can't be
-// examined, or if it's in a state in which HEAD mustn't be moved, then the
-// result only says why, which makes the session leave the repositories at both
-// endpoints alone for the time being.
-func (e *endpoint) rootRepository(ctx context.Context) *core.Repository {
+// (see core.Snapshot.Repository), along with its branches (see
+// core.Snapshot.Branches). If there's a repository, but it can't be examined,
+// or if it's in a state in which HEAD mustn't be moved, then the result only
+// says why, which makes the session leave the repositories at both endpoints
+// alone for the time being.
+func (e *endpoint) rootRepository(ctx context.Context) (*core.Repository, []*core.RepositoryBranch) {
 	// Examine the repository, if there is one.
 	probed, err := git.ProbeRoot(ctx, e.root)
 	if err != nil {
-		return unavailableRootRepository(err.Error())
+		return unavailableRootRepository(err.Error()), nil
 	} else if probed == nil {
-		return nil
+		return nil, nil
 	}
 
 	// Check for an operation in progress whose state moving HEAD and the index
@@ -74,11 +75,11 @@ func (e *endpoint) rootRepository(ctx context.Context) *core.Repository {
 	operation, err := gitOperationInProgress(operationCtx, e.root)
 	cancel()
 	if err != nil {
-		return unavailableRootRepository(fmt.Sprintf("unable to examine the repository at the root: %v", err))
+		return unavailableRootRepository(fmt.Sprintf("unable to examine the repository at the root: %v", err)), nil
 	} else if operation != "" {
 		return unavailableRootRepository(fmt.Sprintf(
-			"HEAD isn't synchronized with the other endpoint while %s here; it is again once that's over", operation,
-		))
+			"HEAD and branches aren't synchronized with the other endpoint while %s here; they are again once that's over", operation,
+		)), nil
 	}
 
 	// Create the description, and make sure that it's valid, since an invalid
@@ -93,11 +94,18 @@ func (e *endpoint) rootRepository(ctx context.Context) *core.Repository {
 		Eol:      probed.EOL,
 	}
 	if !utf8.ValidString(repository.Branch) {
-		return unavailableRootRepository("the name of the branch that HEAD refers to at the root isn't valid UTF-8, so HEAD isn't synchronized with the other endpoint; rename the branch")
+		return unavailableRootRepository("the name of the branch that HEAD refers to at the root isn't valid UTF-8, so HEAD isn't synchronized with the other endpoint; rename the branch"), nil
 	} else if err := repository.EnsureValid(); err != nil {
-		return unavailableRootRepository(fmt.Sprintf("HEAD can't be synchronized with the other endpoint: %v", err))
+		return unavailableRootRepository(fmt.Sprintf("HEAD can't be synchronized with the other endpoint: %v", err)), nil
 	}
-	return repository
+	repository.BranchIgnored = repository.Branch != "" && e.branchIgnorer(repository.Branch)
+
+	// List the branches.
+	branches, err := e.rootBranches(ctx)
+	if err != nil {
+		return unavailableRootRepository(fmt.Sprintf("unable to list the branches of the repository at the root: %v", err)), nil
+	}
+	return repository, branches
 }
 
 // rootRepositoryWarning explains why HEAD isn't synchronized according to the
@@ -105,26 +113,32 @@ func (e *endpoint) rootRepository(ctx context.Context) *core.Repository {
 // returns nil if HEAD is synchronized, or if there's no repository.
 func rootRepositoryWarning(repository *core.Repository) *core.Problem {
 	reason := repository.GetUnavailable()
+	if repository.GetBranchIgnored() {
+		reason = fmt.Sprintf(
+			"HEAD isn't synchronized with the other endpoint while branch %s is checked out here, which the session ignores; it is again once another branch is checked out",
+			repository.Branch,
+		)
+	}
 	if reason == "" {
 		return nil
 	}
 	return &core.Problem{Path: gitRootProblemPath, Error: reason, Warning: true}
 }
 
-// rootHeadFingerprint returns a description of what HEAD identifies in the
-// repository at the root, which changes whenever its commit or the branch that
-// it refers to does, for poll-based watching, which doesn't see anything in
-// the root's Git directory. It runs a single Git command if the root has a
-// .git entry, and none otherwise. A failure is described as well, since it
-// changes when the repository does, such as when the first commit is made in a
-// new repository.
+// rootHeadFingerprint returns a description of what HEAD and the branches
+// identify in the repository at the root, which changes whenever the commit of
+// any of them or the branch that HEAD refers to does, for poll-based watching,
+// which doesn't see anything in the root's Git directory. It runs a single Git
+// command if the root has a .git entry, and none otherwise. A failure is
+// described as well, since it changes when the repository does, such as when
+// the first commit is made in a new repository.
 func (e *endpoint) rootHeadFingerprint(ctx context.Context) string {
 	if _, err := os.Lstat(filepath.Join(e.root, ".git")); err != nil {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitWarningTimeout)
 	defer cancel()
-	output, err := git.Run(ctx, e.root, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD")
+	output, err := git.Run(ctx, e.root, "rev-parse", "HEAD", "--branches", "--symbolic-full-name", "HEAD", "--branches")
 	if err != nil {
 		return "failed: " + err.Error()
 	}
@@ -199,23 +213,23 @@ func gitCheckBranchName(ctx context.Context, directory, branch string) error {
 	return nil
 }
 
-// gitBranchWorktree returns the path of a worktree of the repository in a
-// directory in which a branch is checked out, or an empty string if there's
-// none.
-func gitBranchWorktree(ctx context.Context, directory, branch string) (string, error) {
+// gitBranchWorktrees returns the branches of the repository in a directory that
+// are checked out, mapped to the path of a worktree in which they are.
+func gitBranchWorktrees(ctx context.Context, directory string) (map[string]string, error) {
 	output, err := git.Run(ctx, directory, "worktree", "list", "--porcelain")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	worktrees := make(map[string]string)
 	var worktree string
 	for _, line := range strings.Split(output, "\n") {
 		if path, ok := strings.CutPrefix(line, "worktree "); ok {
 			worktree = path
-		} else if line == "branch refs/heads/"+branch {
-			return worktree, nil
+		} else if branch, ok := strings.CutPrefix(line, "branch refs/heads/"); ok && worktrees[branch] == "" {
+			worktrees[branch] = worktree
 		}
 	}
-	return "", nil
+	return worktrees, nil
 }
 
 // attachRootRepository attaches the repository that StageRepository prepared
@@ -358,18 +372,10 @@ func (e *endpoint) followRootRepository(ctx context.Context, action *core.Reposi
 	}
 
 	// Apply the policy. HEAD can always move from an unborn branch.
-	if action.Policy != core.RepositoryPolicy_Follow && oldCommit != "" {
-		if contained, err := gitIsAncestor(ctx, e.root, oldCommit, targetCommit); err != nil {
-			return failure(false, "Git couldn't compare the commits: %v", err)
-		} else if !contained {
-			if ahead, err := gitIsAncestor(ctx, e.root, targetCommit, oldCommit); err != nil {
-				return failure(false, "Git couldn't compare the commits: %v", err)
-			} else if ahead {
-				return gitRootResult(core.RepositoryOutcome_Ahead, "", false)
-			} else if action.Policy == core.RepositoryPolicy_FastForward {
-				return gitRootResult(core.RepositoryOutcome_Diverged, "", false)
-			}
-		}
+	if outcome, err := gitPolicyOutcome(ctx, e.root, action.Policy, oldCommit, targetCommit); err != nil {
+		return failure(false, "Git couldn't compare the commits: %v", err)
+	} else if outcome != core.RepositoryOutcome_Moved {
+		return gitRootResult(outcome, "", false)
 	}
 
 	// If HEAD moves to another branch, then make sure that the branch can be
@@ -395,9 +401,9 @@ func (e *endpoint) followRootRepository(ctx context.Context, action *core.Reposi
 				)
 			}
 		}
-		if worktree, err := gitBranchWorktree(ctx, e.root, target.Branch); err != nil {
+		if worktrees, err := gitBranchWorktrees(ctx, e.root); err != nil {
 			return failure(false, "Git couldn't list worktrees here: %v", err)
-		} else if worktree != "" {
+		} else if worktree := worktrees[target.Branch]; worktree != "" {
 			return failure(false,
 				"branch %s is checked out in another worktree here (%s); switch that worktree to another branch (or run git worktree prune if it no longer exists), and HEAD follows",
 				target.Branch, worktree,

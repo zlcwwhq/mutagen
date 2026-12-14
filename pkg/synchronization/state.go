@@ -3,6 +3,8 @@ package synchronization
 import (
 	"errors"
 	"fmt"
+
+	"github.com/mutagen-io/mutagen/pkg/synchronization/core"
 )
 
 // Description returns a human-readable description of the session status.
@@ -194,6 +196,11 @@ func (s *State) EnsureValid() error {
 		if err := s.RepositoryConflict.EnsureValid(); err != nil {
 			return fmt.Errorf("invalid repository conflict: %w", err)
 		}
+	}
+
+	// Ensure that branch conflicts are valid.
+	if err := core.EnsureRepositoryBranchConflictsValid(s.BranchConflicts); err != nil {
+		return fmt.Errorf("invalid branch conflict: %w", err)
 	}
 
 	// Ensure that endpoint states are valid.

@@ -42,6 +42,25 @@ func TestPrintRepositoryConflict(t *testing.T) {
 	}
 }
 
+// TestPrintBranchConflicts tests that printBranchConflicts identifies each
+// branch and its commits.
+func TestPrintBranchConflicts(t *testing.T) {
+	defer func(output io.Writer, noColor bool) {
+		color.Output, color.NoColor = output, noColor
+	}(color.Output, color.NoColor)
+	color.NoColor = true
+	var output bytes.Buffer
+	color.Output = &output
+	printBranchConflicts([]*core.RepositoryConflict{{
+		Alpha: &core.Repository{Commit: bytes.Repeat([]byte{0x1a}, 20), Branch: "topic"},
+		Beta:  &core.Repository{Commit: bytes.Repeat([]byte{0x2b}, 20), Branch: "topic"},
+	}})
+	expected := "Branch conflicts:\n\ttopic: alpha at 1a1a1a1a1a1a, beta at 2b2b2b2b2b2b\n"
+	if output.String() != expected {
+		t.Errorf("incorrect output: %q != %q", output.String(), expected)
+	}
+}
+
 // TestPrintProblems tests that printProblems lists warnings separately from
 // other problems, and that it counts excluded problems as what they must be.
 func TestPrintProblems(t *testing.T) {

@@ -38,6 +38,9 @@ type Configuration struct {
 		Paths []string `json:"paths,omitempty" yaml:"paths" mapstructure:"paths"`
 		// VCS specifies the VCS ignore mode.
 		VCS ignore.IgnoreVCSMode `json:"vcs,omitempty" yaml:"vcs" mapstructure:"vcs"`
+		// Branches specifies patterns for the names of the branches that Git
+		// mode doesn't synchronize.
+		Branches []string `json:"branches,omitempty" yaml:"branches" mapstructure:"branches"`
 	} `json:"ignore" yaml:"ignore" mapstructure:"ignore"`
 	// Symlink contains parameters related to symbolic link handling.
 	Symlink struct {
@@ -78,8 +81,9 @@ type Configuration struct {
 		Algorithm compression.Algorithm `json:"algorithm,omitempty" yaml:"algorithm" mapstructure:"algorithm"`
 	} `json:"compression" yaml:"compression" mapstructure:"compression"`
 	// Git specifies whether or not synchronization honors the conventions of
-	// Git working trees: .gitignore files are applied and .git entries are never
-	// synchronized.
+	// Git working trees: .gitignore files are applied, .git entries are never
+	// synchronized as files, and the repository at the root has the same
+	// commit, branch, and other branches on both endpoints.
 	Git synchronization.GitMode `json:"git,omitempty" yaml:"git" mapstructure:"git"`
 	// Remote specifies which endpoints execute commands submitted from the
 	// opposite endpoint via the remote executable.
@@ -111,6 +115,7 @@ func (c *Configuration) loadFromInternal(configuration *synchronization.Configur
 	c.Ignore.Paths = append(c.Ignore.Paths, configuration.DefaultIgnores...)
 	c.Ignore.Paths = append(c.Ignore.Paths, configuration.Ignores...)
 	c.Ignore.VCS = configuration.IgnoreVCSMode
+	c.Ignore.Branches = configuration.BranchIgnores
 
 	// Propagate symbolic link configuration.
 	c.Symlink.Mode = configuration.SymbolicLinkMode
@@ -156,6 +161,7 @@ func (c *Configuration) ToInternal() *synchronization.Configuration {
 		IgnoreSyntax:           c.Ignore.Syntax,
 		Ignores:                c.Ignore.Paths,
 		IgnoreVCSMode:          c.Ignore.VCS,
+		BranchIgnores:          c.Ignore.Branches,
 		PermissionsMode:        c.Permissions.Mode,
 		DefaultFileMode:        uint32(c.Permissions.DefaultFileMode),
 		DefaultDirectoryMode:   uint32(c.Permissions.DefaultDirectoryMode),

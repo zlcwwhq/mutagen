@@ -612,7 +612,7 @@ func TestGitWarningsOrder(t *testing.T) {
 // TestGitWarningsUnavailable tests that there are no warnings about files, and
 // no errors, if there's no repository to check, or no way to check it. If the
 // root has a .git entry, then there's only the warning that explains why its
-// HEAD isn't synchronized.
+// HEAD and branches aren't synchronized.
 func TestGitWarningsUnavailable(t *testing.T) {
 	requireGit(t)
 	tracked := []string{"tracked.o"}

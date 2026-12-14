@@ -25,6 +25,12 @@ type Report struct {
 	// Repository is the conflict between the repositories at the endpoints'
 	// synchronization roots in Git mode, if any.
 	Repository *RepositoryConflict `json:",omitempty"`
+	// BranchConflicts are the names of branches of those repositories that
+	// aren't checked out and that conflict, sorted.
+	BranchConflicts []string `json:",omitempty"`
+	// ExcludedBranchConflicts is the number of branches omitted from
+	// BranchConflicts.
+	ExcludedBranchConflicts uint64 `json:",omitempty"`
 	// Destination, for an operation whose destination is reached through a
 	// star's center (see Target.Via), reports the destination's edge, whose
 	// alpha is the center and whose beta is the destination, while the rest
@@ -36,6 +42,7 @@ type Report struct {
 func (r *Report) Empty() bool {
 	return r == nil || (len(r.Conflicts) == 0 && r.ExcludedConflicts == 0 &&
 		len(r.Problems) == 0 && r.ExcludedProblems == 0 && r.Repository == nil &&
+		len(r.BranchConflicts) == 0 && r.ExcludedBranchConflicts == 0 &&
 		r.Destination.Empty())
 }
 
@@ -43,7 +50,9 @@ func (r *Report) Empty() bool {
 // of the repositories at the endpoints' synchronization roots in Git mode,
 // which the session can't resolve, such as both endpoints having committed
 // since they last agreed. Neither repository's HEAD follows the other's until
-// they agree again, while files are still synchronized.
+// they agree again, while files are still synchronized. It also describes a
+// disagreement about the commit of a branch that isn't checked out, as if it
+// were.
 type RepositoryConflict struct {
 	// Alpha is the repository at alpha.
 	Alpha Repository

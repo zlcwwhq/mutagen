@@ -370,6 +370,7 @@ func TestSnapshotWithSeeds(t *testing.T) {
 		Seeds:                  map[string]*Entry{"old": tD1},
 		SubmoduleStatuses:      map[string]*SubmoduleStatus{"path": {Commit: []byte{1}}},
 		Repository:             &Repository{Branch: "main"},
+		Branches:               []*RepositoryBranch{{Name: "topic", Commit: []byte{1}}},
 	}
 	reflected := original.ProtoReflect()
 	fields := reflected.Descriptor().Fields()

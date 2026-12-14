@@ -118,6 +118,9 @@ type Listing struct {
 	// Repository is the conflict between the repositories at the endpoints'
 	// roots in Git mode, if any, which remote can't resolve.
 	Repository *RepositoryConflict
+	// Branches are the conflicts between branches of those repositories that
+	// aren't checked out, sorted by name, which remote can't resolve either.
+	Branches []RepositoryConflict
 }
 
 // conflictsMessage is a message of a conflict listing, which consists of one
@@ -136,6 +139,8 @@ type conflictsMessage struct {
 	Problem *Problem `json:",omitempty"`
 	// Checkout is the listed checkout, if any.
 	Checkout *Checkout `json:",omitempty"`
+	// Branch is the listed branch conflict, if any.
+	Branch *RepositoryConflict `json:",omitempty"`
 	// Done indicates the end of a complete listing.
 	Done bool `json:",omitempty"`
 	// Repository is the listing's repository conflict, if any, which is sent
@@ -177,6 +182,11 @@ func RespondWithConflicts(connection io.ReadWriteCloser, listing *Listing, err e
 			return err
 		}
 	}
+	for b := range listing.Branches {
+		if err := writeMessage(writer, &conflictsMessage{Branch: &listing.Branches[b]}); err != nil {
+			return err
+		}
+	}
 	if err := writeMessage(writer, &conflictsMessage{Done: true, Repository: listing.Repository}); err != nil {
 		return err
 	}
@@ -212,6 +222,8 @@ func ListConflictsWithProgress(ctx context.Context, connection io.ReadWriteClose
 			listing.Problems = append(listing.Problems, *message.Problem)
 		} else if message.Checkout != nil {
 			listing.Checkouts = append(listing.Checkouts, *message.Checkout)
+		} else if message.Branch != nil {
+			listing.Branches = append(listing.Branches, *message.Branch)
 		} else if message.Progress != nil {
 			if progress != nil {
 				progress(message.Progress)

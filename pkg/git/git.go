@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -454,7 +455,15 @@ func RunWithIndex(ctx context.Context, directory, index string, args ...string) 
 	return run(command)
 }
 
-// run implements Run, NetworkRun, and RunWithIndex.
+// RunWithInput is like Run, but the command reads the specified input from its
+// standard input.
+func RunWithInput(ctx context.Context, directory, input string, args ...string) (string, error) {
+	command := Command(ctx, directory, args...)
+	command.Stdin = strings.NewReader(input)
+	return run(command)
+}
+
+// run implements Run, NetworkRun, RunWithIndex, and RunWithInput.
 func run(command *exec.Cmd) (string, error) {
 	var stdout bytes.Buffer
 	stderr := NewOutputRecorder()
@@ -839,6 +848,44 @@ func Head(ctx context.Context, directory string) ([]byte, string, error) {
 		return nil, "", &CommandError{Err: err}
 	}
 	return commit, branch, nil
+}
+
+// Branch is a branch of a repository.
+type Branch struct {
+	// Name is the short name of the branch (beneath refs/heads/).
+	Name string
+	// Commit is the commit that the branch identifies, in its raw form.
+	Commit []byte
+}
+
+// Branches lists the branches of the repository in a directory, sorted by
+// name. Symbolic references among them, which are other names for a branch, are
+// left out. It runs a single command, whose duration it bounds.
+func Branches(ctx context.Context, directory string) ([]Branch, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	output, err := Run(ctx, directory, "for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads")
+	if err != nil {
+		return nil, err
+	}
+	var branches []Branch
+	for _, line := range strings.Split(output, "\n") {
+		// Names of references can't contain spaces, but they can contain other
+		// whitespace outside of ASCII. The last field is empty, and may be
+		// trimmed along with the space before it, unless the reference is
+		// symbolic.
+		fields := strings.Split(line, " ")
+		if len(fields) < 2 || (len(fields) > 2 && fields[2] != "") {
+			continue
+		}
+		commit, err := CommitFromOutput(fields[0])
+		if err != nil {
+			return nil, err
+		}
+		branches = append(branches, Branch{Name: strings.TrimPrefix(fields[1], "refs/heads/"), Commit: commit})
+	}
+	slices.SortFunc(branches, func(a, b Branch) int { return strings.Compare(a.Name, b.Name) })
+	return branches, nil
 }
 
 // maximumSettingLength is the maximum length of a setting's value that

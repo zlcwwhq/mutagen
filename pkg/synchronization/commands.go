@@ -578,10 +578,18 @@ func (c *controller) remoteReport() *remote.Report {
 		{false, core.CopyProblems(c.state.BetaState.TransitionProblems), maximumListTransitionProblems},
 	}
 	repositoryConflict := c.state.RepositoryConflict
+	branchConflicts := c.state.BranchConflicts
 	c.stateLock.UnlockWithoutNotify()
 
 	// Convert conflicts.
 	report := &remote.Report{Repository: c.remoteRepositoryConflict(repositoryConflict)}
+	if len(branchConflicts) > maximumListConflicts {
+		report.ExcludedBranchConflicts = uint64(len(branchConflicts) - maximumListConflicts)
+		branchConflicts = branchConflicts[:maximumListConflicts]
+	}
+	for _, conflict := range branchConflicts {
+		report.BranchConflicts = append(report.BranchConflicts, conflict.Alpha.Branch)
+	}
 	core.SortConflicts(conflicts)
 	if len(conflicts) > maximumListConflicts {
 		report.ExcludedConflicts = uint64(len(conflicts) - maximumListConflicts)
@@ -634,6 +642,7 @@ func (c *controller) remoteConflicts(algorithm string) (*remote.Listing, error) 
 		{false, c.state.BetaState.TransitionProblems},
 	}
 	repositoryConflict := c.state.RepositoryConflict
+	branchConflicts := c.state.BranchConflicts
 	c.stateLock.UnlockWithoutNotify()
 	core.SortConflicts(conflicts)
 	listing := &remote.Listing{
@@ -642,6 +651,9 @@ func (c *controller) remoteConflicts(algorithm string) (*remote.Listing, error) 
 	}
 	for c, conflict := range conflicts {
 		listing.Conflicts[c] = resolution(conflict, algorithm)
+	}
+	for _, conflict := range branchConflicts {
+		listing.Branches = append(listing.Branches, *c.remoteRepositoryConflict(conflict))
 	}
 	for _, list := range problems {
 		for _, problem := range list.problems {

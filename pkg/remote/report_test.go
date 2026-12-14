@@ -26,6 +26,18 @@ func TestReportWithRepositoryConflict(t *testing.T) {
 	}
 }
 
+func TestReportWithBranchConflicts(t *testing.T) {
+	// A report with only branch conflicts isn't empty, even if it doesn't name
+	// them, and they survive bounding.
+	for _, report := range []*Report{{BranchConflicts: []string{"topic"}}, {ExcludedBranchConflicts: 1}} {
+		if report.Empty() {
+			t.Error("report with branch conflicts considered empty")
+		} else if bounded, err := boundReport(report); err != nil || bounded.Empty() {
+			t.Error("branch conflicts not retained:", err)
+		}
+	}
+}
+
 func TestFlushLargeReport(t *testing.T) {
 	// A single directory conflict can exceed the protocol limit despite
 	// truncation of the number of conflicts. Both change lists contribute.

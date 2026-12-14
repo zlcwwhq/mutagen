@@ -134,4 +134,8 @@ message State {
     // endpoints' synchronization roots in Git mode that reconciliation
     // couldn't resolve, if any.
     core.RepositoryConflict repositoryConflict = 9;
+    // BranchConflicts are the disagreements about branches of those
+    // repositories, other than the one that's checked out, that reconciliation
+    // couldn't resolve, sorted by the names of the branches.
+    repeated core.RepositoryConflict branchConflicts = 10;
 }

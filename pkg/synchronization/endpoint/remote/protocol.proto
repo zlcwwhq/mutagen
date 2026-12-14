@@ -165,12 +165,12 @@ message StageRepositoryResponse {
     string error = 3;
 }
 
-// SupplyRepositoryRequest encodes a request for a pack of the objects that a
-// commit needs. The server responds with the pack, as RepositoryChunk
+// SupplyRepositoryRequest encodes a request for a pack of the objects that
+// commits need. The server responds with the pack, as RepositoryChunk
 // messages, followed by a SupplyRepositoryResponse.
 message SupplyRepositoryRequest {
-    // Commit is the commit that the objects are needed for.
-    bytes commit = 1;
+    // Commits are the commits that the objects are needed for.
+    repeated bytes commits = 1;
     // Haves are the commits that the receiving endpoint has.
     repeated bytes haves = 2;
 }
@@ -213,6 +213,44 @@ message TransitionRepositoryResponse {
     string error = 2;
 }
 
+// StageCommitsRequest encodes a request to stage the objects that commits need.
+message StageCommitsRequest {
+    // Commits are the commits that the objects are needed for.
+    repeated bytes commits = 1;
+}
+
+// StageCommitsResponse encodes the results of commit staging initialization. If
+// Receive is set, then the client follows it with a pack, as RepositoryChunk
+// messages.
+message StageCommitsResponse {
+    // Missing are the requested commits that the endpoint doesn't have.
+    repeated bytes missing = 1;
+    // Haves are the commits that the endpoint has, whose history a supplier
+    // can leave out of the pack.
+    repeated bytes haves = 2;
+    // Receive indicates whether or not the endpoint expects a pack.
+    bool receive = 3;
+    // Error is the error message (if any) resulting from commit staging
+    // initialization.
+    string error = 4;
+}
+
+// TransitionBranchesRequest encodes a request to apply branch actions.
+message TransitionBranchesRequest {
+    // Actions are the actions to apply.
+    repeated core.RepositoryBranchAction actions = 1;
+}
+
+// TransitionBranchesResponse encodes the results of applying branch actions.
+message TransitionBranchesResponse {
+    // Results are the results of the actions, in the same order, unless
+    // there's an error.
+    repeated core.RepositoryResult results = 1;
+    // Error is the error message (if any) resulting from applying the actions,
+    // which doesn't include failures to apply them, which the results report.
+    string error = 2;
+}
+
 // EndpointRequest is a sum type that can transmit any type of endpoint request.
 // Only the sent request will be non-nil. We intentionally avoid using Protocol
 // Buffers' oneof feature because it generates really ugly code and an unwieldy
@@ -234,4 +272,8 @@ message EndpointRequest {
     SupplyRepositoryRequest supplyRepository = 7;
     // TransitionRepository represents a repository transition request.
     TransitionRepositoryRequest transitionRepository = 8;
+    // StageCommits represents a commit staging request.
+    StageCommitsRequest stageCommits = 9;
+    // TransitionBranches represents a branch transition request.
+    TransitionBranchesRequest transitionBranches = 10;
 }

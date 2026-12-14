@@ -407,6 +407,7 @@ func TestSnapshotWithSubmoduleStatuses(t *testing.T) {
 		Seeds:                  map[string]*Entry{"path": tD1},
 		SubmoduleStatuses:      old,
 		Repository:             &Repository{Branch: "main"},
+		Branches:               []*RepositoryBranch{{Name: "topic", Commit: []byte{1}}},
 	}
 	reflected := original.ProtoReflect()
 	fields := reflected.Descriptor().Fields()

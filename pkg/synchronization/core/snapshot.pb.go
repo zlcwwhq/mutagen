@@ -76,7 +76,12 @@ type Snapshot struct {
 	// mode). Reconciliation compares it with the other endpoint's and the
 	// ancestor's, separately from the content. Like warnings, it isn't part of
 	// the snapshot's identity.
-	Repository    *Repository `protobuf:"bytes,11,opt,name=repository,proto3" json:"repository,omitempty"`
+	Repository *Repository `protobuf:"bytes,11,opt,name=repository,proto3" json:"repository,omitempty"`
+	// Branches are the branches of the repository at the synchronization root,
+	// sorted by name, including the one that HEAD refers to, but without those
+	// that the session ignores. They're only present along with an available
+	// repository, and like it, they aren't part of the snapshot's identity.
+	Branches      []*RepositoryBranch `protobuf:"bytes,12,rep,name=branches,proto3" json:"branches,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -188,6 +193,13 @@ func (x *Snapshot) GetRepository() *Repository {
 	return nil
 }
 
+func (x *Snapshot) GetBranches() []*RepositoryBranch {
+	if x != nil {
+		return x.Branches
+	}
+	return nil
+}
+
 // SubmoduleStatus describes how the working tree of a submodule differs from
 // the commit that it has checked out, according to Git (after its filters and
 // line ending conversions).
@@ -257,7 +269,7 @@ var File_synchronization_core_snapshot_proto protoreflect.FileDescriptor
 
 const file_synchronization_core_snapshot_proto_rawDesc = "" +
 	"\n" +
-	"#synchronization/core/snapshot.proto\x12\x04core\x1a synchronization/core/entry.proto\x1a\"synchronization/core/problem.proto\x1a%synchronization/core/repository.proto\"\xa2\x05\n" +
+	"#synchronization/core/snapshot.proto\x12\x04core\x1a synchronization/core/entry.proto\x1a\"synchronization/core/problem.proto\x1a%synchronization/core/repository.proto\"\xd6\x05\n" +
 	"\bSnapshot\x12%\n" +
 	"\acontent\x18\x01 \x01(\v2\v.core.EntryR\acontent\x126\n" +
 	"\x16preservesExecutability\x18\x02 \x01(\bR\x16preservesExecutability\x12,\n" +
@@ -272,7 +284,8 @@ const file_synchronization_core_snapshot_proto_rawDesc = "" +
 	" \x03(\v2%.core.Snapshot.SubmoduleStatusesEntryR\x11submoduleStatuses\x120\n" +
 	"\n" +
 	"repository\x18\v \x01(\v2\x10.core.RepositoryR\n" +
-	"repository\x1aE\n" +
+	"repository\x122\n" +
+	"\bbranches\x18\f \x03(\v2\x16.core.RepositoryBranchR\bbranches\x1aE\n" +
 	"\n" +
 	"SeedsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12!\n" +
@@ -298,13 +311,14 @@ func file_synchronization_core_snapshot_proto_rawDescGZIP() []byte {
 
 var file_synchronization_core_snapshot_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_synchronization_core_snapshot_proto_goTypes = []any{
-	(*Snapshot)(nil),        // 0: core.Snapshot
-	(*SubmoduleStatus)(nil), // 1: core.SubmoduleStatus
-	nil,                     // 2: core.Snapshot.SeedsEntry
-	nil,                     // 3: core.Snapshot.SubmoduleStatusesEntry
-	(*Entry)(nil),           // 4: core.Entry
-	(*Problem)(nil),         // 5: core.Problem
-	(*Repository)(nil),      // 6: core.Repository
+	(*Snapshot)(nil),         // 0: core.Snapshot
+	(*SubmoduleStatus)(nil),  // 1: core.SubmoduleStatus
+	nil,                      // 2: core.Snapshot.SeedsEntry
+	nil,                      // 3: core.Snapshot.SubmoduleStatusesEntry
+	(*Entry)(nil),            // 4: core.Entry
+	(*Problem)(nil),          // 5: core.Problem
+	(*Repository)(nil),       // 6: core.Repository
+	(*RepositoryBranch)(nil), // 7: core.RepositoryBranch
 }
 var file_synchronization_core_snapshot_proto_depIdxs = []int32{
 	4, // 0: core.Snapshot.content:type_name -> core.Entry
@@ -312,13 +326,14 @@ var file_synchronization_core_snapshot_proto_depIdxs = []int32{
 	2, // 2: core.Snapshot.seeds:type_name -> core.Snapshot.SeedsEntry
 	3, // 3: core.Snapshot.submoduleStatuses:type_name -> core.Snapshot.SubmoduleStatusesEntry
 	6, // 4: core.Snapshot.repository:type_name -> core.Repository
-	4, // 5: core.Snapshot.SeedsEntry.value:type_name -> core.Entry
-	1, // 6: core.Snapshot.SubmoduleStatusesEntry.value:type_name -> core.SubmoduleStatus
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	7, // 5: core.Snapshot.branches:type_name -> core.RepositoryBranch
+	4, // 6: core.Snapshot.SeedsEntry.value:type_name -> core.Entry
+	1, // 7: core.Snapshot.SubmoduleStatusesEntry.value:type_name -> core.SubmoduleStatus
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_synchronization_core_snapshot_proto_init() }

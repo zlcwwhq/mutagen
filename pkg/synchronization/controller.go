@@ -1676,9 +1676,25 @@ func (c *controller) synchronize(ctx context.Context, alpha, beta Endpoint) erro
 			repositoryAncestor, repositoryConflict = repository.Complete(αRepositoryResult, βRepositoryResult)
 		}
 
+		// Synchronize the repositories' other branches, now that the endpoints
+		// have moved their HEADs, since a branch can't be changed while it's
+		// checked out. This doesn't involve the content. As above, errors are
+		// checked once the ancestor has been saved.
+		var branches *branchSynchronization
+		var branchesErr error
+		if repository != nil && αTransitionErr == nil && βTransitionErr == nil && αRepositoryErr == nil && βRepositoryErr == nil {
+			branches, branchesErr = c.synchronizeBranches(
+				ctx, alpha, beta, archive.Branches, αSnapshot, βSnapshot, repository.Agreed(), synchronizationMode,
+			)
+		}
+		if branches != nil {
+			αProblems = append(αProblems, branches.alphaProblems...)
+			βProblems = append(βProblems, branches.betaProblems...)
+		}
+
 		// Record transition problems, including those for exposed content
-		// that beta keeps, and the repository conflict, if any. Without a
-		// repository reconciliation, any conflict is kept.
+		// that beta keeps, and the conflicts between the repositories, if any.
+		// Without a reconciliation, any conflicts are kept.
 		βProblems = append(βProblems, exposedProblems...)
 		c.stateLock.Lock()
 		c.state.Status = Status_Saving
@@ -1686,6 +1702,9 @@ func (c *controller) synchronize(ctx context.Context, alpha, beta Endpoint) erro
 		c.state.BetaState.TransitionProblems = βProblems
 		if repository != nil {
 			c.state.RepositoryConflict = repositoryConflict
+		}
+		if branches != nil {
+			c.state.BranchConflicts = branches.conflicts
 		}
 		c.stateLock.Unlock()
 
@@ -1734,6 +1753,10 @@ func (c *controller) synchronize(ctx context.Context, alpha, beta Endpoint) erro
 			archive.Repository = repositoryAncestor
 			saveArchive = true
 		}
+		if branches != nil && !core.RepositoryBranchesEqual(branches.ancestor, archive.Branches) {
+			archive.Branches = branches.ancestor
+			saveArchive = true
+		}
 
 		// Save the ancestor if it's changed.
 		if saveArchive {
@@ -1752,6 +1775,8 @@ func (c *controller) synchronize(ctx context.Context, alpha, beta Endpoint) erro
 			return fmt.Errorf("unable to apply repository changes to alpha: %w", αRepositoryErr)
 		} else if βRepositoryErr != nil {
 			return fmt.Errorf("unable to apply repository changes to beta: %w", βRepositoryErr)
+		} else if branchesErr != nil {
+			return fmt.Errorf("unable to synchronize branches: %w", branchesErr)
 		}
 
 		// If there were files missing from either endpoint's stager during the
@@ -1858,7 +1883,7 @@ func stageRepository(ctx context.Context, follower, source Endpoint, action *cor
 	} else if receiver == nil {
 		return nil, nil
 	}
-	problem, err := source.SupplyRepository(ctx, action.Target.Commit, haves, receiver)
+	problem, err := source.SupplyRepository(ctx, [][]byte{action.Target.Commit}, haves, receiver)
 	if err != nil {
 		return nil, fmt.Errorf("unable to supply objects: %w", err)
 	}

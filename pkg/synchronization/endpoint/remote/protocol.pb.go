@@ -908,13 +908,13 @@ func (x *StageRepositoryResponse) GetError() string {
 	return ""
 }
 
-// SupplyRepositoryRequest encodes a request for a pack of the objects that a
-// commit needs. The server responds with the pack, as RepositoryChunk
+// SupplyRepositoryRequest encodes a request for a pack of the objects that
+// commits need. The server responds with the pack, as RepositoryChunk
 // messages, followed by a SupplyRepositoryResponse.
 type SupplyRepositoryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Commit is the commit that the objects are needed for.
-	Commit []byte `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
+	// Commits are the commits that the objects are needed for.
+	Commits [][]byte `protobuf:"bytes,1,rep,name=commits,proto3" json:"commits,omitempty"`
 	// Haves are the commits that the receiving endpoint has.
 	Haves         [][]byte `protobuf:"bytes,2,rep,name=haves,proto3" json:"haves,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -951,9 +951,9 @@ func (*SupplyRepositoryRequest) Descriptor() ([]byte, []int) {
 	return file_synchronization_endpoint_remote_protocol_proto_rawDescGZIP(), []int{16}
 }
 
-func (x *SupplyRepositoryRequest) GetCommit() []byte {
+func (x *SupplyRepositoryRequest) GetCommits() [][]byte {
 	if x != nil {
-		return x.Commit
+		return x.Commits
 	}
 	return nil
 }
@@ -1191,6 +1191,232 @@ func (x *TransitionRepositoryResponse) GetError() string {
 	return ""
 }
 
+// StageCommitsRequest encodes a request to stage the objects that commits need.
+type StageCommitsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Commits are the commits that the objects are needed for.
+	Commits       [][]byte `protobuf:"bytes,1,rep,name=commits,proto3" json:"commits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StageCommitsRequest) Reset() {
+	*x = StageCommitsRequest{}
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StageCommitsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StageCommitsRequest) ProtoMessage() {}
+
+func (x *StageCommitsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StageCommitsRequest.ProtoReflect.Descriptor instead.
+func (*StageCommitsRequest) Descriptor() ([]byte, []int) {
+	return file_synchronization_endpoint_remote_protocol_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *StageCommitsRequest) GetCommits() [][]byte {
+	if x != nil {
+		return x.Commits
+	}
+	return nil
+}
+
+// StageCommitsResponse encodes the results of commit staging initialization. If
+// Receive is set, then the client follows it with a pack, as RepositoryChunk
+// messages.
+type StageCommitsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Missing are the requested commits that the endpoint doesn't have.
+	Missing [][]byte `protobuf:"bytes,1,rep,name=missing,proto3" json:"missing,omitempty"`
+	// Haves are the commits that the endpoint has, whose history a supplier
+	// can leave out of the pack.
+	Haves [][]byte `protobuf:"bytes,2,rep,name=haves,proto3" json:"haves,omitempty"`
+	// Receive indicates whether or not the endpoint expects a pack.
+	Receive bool `protobuf:"varint,3,opt,name=receive,proto3" json:"receive,omitempty"`
+	// Error is the error message (if any) resulting from commit staging
+	// initialization.
+	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StageCommitsResponse) Reset() {
+	*x = StageCommitsResponse{}
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StageCommitsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StageCommitsResponse) ProtoMessage() {}
+
+func (x *StageCommitsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StageCommitsResponse.ProtoReflect.Descriptor instead.
+func (*StageCommitsResponse) Descriptor() ([]byte, []int) {
+	return file_synchronization_endpoint_remote_protocol_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *StageCommitsResponse) GetMissing() [][]byte {
+	if x != nil {
+		return x.Missing
+	}
+	return nil
+}
+
+func (x *StageCommitsResponse) GetHaves() [][]byte {
+	if x != nil {
+		return x.Haves
+	}
+	return nil
+}
+
+func (x *StageCommitsResponse) GetReceive() bool {
+	if x != nil {
+		return x.Receive
+	}
+	return false
+}
+
+func (x *StageCommitsResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+// TransitionBranchesRequest encodes a request to apply branch actions.
+type TransitionBranchesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Actions are the actions to apply.
+	Actions       []*core.RepositoryBranchAction `protobuf:"bytes,1,rep,name=actions,proto3" json:"actions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TransitionBranchesRequest) Reset() {
+	*x = TransitionBranchesRequest{}
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TransitionBranchesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TransitionBranchesRequest) ProtoMessage() {}
+
+func (x *TransitionBranchesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TransitionBranchesRequest.ProtoReflect.Descriptor instead.
+func (*TransitionBranchesRequest) Descriptor() ([]byte, []int) {
+	return file_synchronization_endpoint_remote_protocol_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *TransitionBranchesRequest) GetActions() []*core.RepositoryBranchAction {
+	if x != nil {
+		return x.Actions
+	}
+	return nil
+}
+
+// TransitionBranchesResponse encodes the results of applying branch actions.
+type TransitionBranchesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Results are the results of the actions, in the same order, unless
+	// there's an error.
+	Results []*core.RepositoryResult `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
+	// Error is the error message (if any) resulting from applying the actions,
+	// which doesn't include failures to apply them, which the results report.
+	Error         string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TransitionBranchesResponse) Reset() {
+	*x = TransitionBranchesResponse{}
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TransitionBranchesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TransitionBranchesResponse) ProtoMessage() {}
+
+func (x *TransitionBranchesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TransitionBranchesResponse.ProtoReflect.Descriptor instead.
+func (*TransitionBranchesResponse) Descriptor() ([]byte, []int) {
+	return file_synchronization_endpoint_remote_protocol_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *TransitionBranchesResponse) GetResults() []*core.RepositoryResult {
+	if x != nil {
+		return x.Results
+	}
+	return nil
+}
+
+func (x *TransitionBranchesResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 // EndpointRequest is a sum type that can transmit any type of endpoint request.
 // Only the sent request will be non-nil. We intentionally avoid using Protocol
 // Buffers' oneof feature because it generates really ugly code and an unwieldy
@@ -1213,13 +1439,17 @@ type EndpointRequest struct {
 	SupplyRepository *SupplyRepositoryRequest `protobuf:"bytes,7,opt,name=supplyRepository,proto3" json:"supplyRepository,omitempty"`
 	// TransitionRepository represents a repository transition request.
 	TransitionRepository *TransitionRepositoryRequest `protobuf:"bytes,8,opt,name=transitionRepository,proto3" json:"transitionRepository,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// StageCommits represents a commit staging request.
+	StageCommits *StageCommitsRequest `protobuf:"bytes,9,opt,name=stageCommits,proto3" json:"stageCommits,omitempty"`
+	// TransitionBranches represents a branch transition request.
+	TransitionBranches *TransitionBranchesRequest `protobuf:"bytes,10,opt,name=transitionBranches,proto3" json:"transitionBranches,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *EndpointRequest) Reset() {
 	*x = EndpointRequest{}
-	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[21]
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1231,7 +1461,7 @@ func (x *EndpointRequest) String() string {
 func (*EndpointRequest) ProtoMessage() {}
 
 func (x *EndpointRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[21]
+	mi := &file_synchronization_endpoint_remote_protocol_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1244,7 +1474,7 @@ func (x *EndpointRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EndpointRequest.ProtoReflect.Descriptor instead.
 func (*EndpointRequest) Descriptor() ([]byte, []int) {
-	return file_synchronization_endpoint_remote_protocol_proto_rawDescGZIP(), []int{21}
+	return file_synchronization_endpoint_remote_protocol_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *EndpointRequest) GetPoll() *PollRequest {
@@ -1299,6 +1529,20 @@ func (x *EndpointRequest) GetSupplyRepository() *SupplyRepositoryRequest {
 func (x *EndpointRequest) GetTransitionRepository() *TransitionRepositoryRequest {
 	if x != nil {
 		return x.TransitionRepository
+	}
+	return nil
+}
+
+func (x *EndpointRequest) GetStageCommits() *StageCommitsRequest {
+	if x != nil {
+		return x.StageCommits
+	}
+	return nil
+}
+
+func (x *EndpointRequest) GetTransitionBranches() *TransitionBranchesRequest {
+	if x != nil {
+		return x.TransitionBranches
 	}
 	return nil
 }
@@ -1361,9 +1605,9 @@ const file_synchronization_endpoint_remote_protocol_proto_rawDesc = "" +
 	"\x17StageRepositoryResponse\x12\x14\n" +
 	"\x05haves\x18\x01 \x03(\fR\x05haves\x12\x18\n" +
 	"\areceive\x18\x02 \x01(\bR\areceive\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"G\n" +
-	"\x17SupplyRepositoryRequest\x12\x16\n" +
-	"\x06commit\x18\x01 \x01(\fR\x06commit\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"I\n" +
+	"\x17SupplyRepositoryRequest\x12\x18\n" +
+	"\acommits\x18\x01 \x03(\fR\acommits\x12\x14\n" +
 	"\x05haves\x18\x02 \x03(\fR\x05haves\"S\n" +
 	"\x0fRepositoryChunk\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x12\n" +
@@ -1376,7 +1620,19 @@ const file_synchronization_endpoint_remote_protocol_proto_rawDesc = "" +
 	"\x06action\x18\x01 \x01(\v2\x16.core.RepositoryActionR\x06action\"d\n" +
 	"\x1cTransitionRepositoryResponse\x12.\n" +
 	"\x06result\x18\x01 \x01(\v2\x16.core.RepositoryResultR\x06result\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xe9\x03\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"/\n" +
+	"\x13StageCommitsRequest\x12\x18\n" +
+	"\acommits\x18\x01 \x03(\fR\acommits\"v\n" +
+	"\x14StageCommitsResponse\x12\x18\n" +
+	"\amissing\x18\x01 \x03(\fR\amissing\x12\x14\n" +
+	"\x05haves\x18\x02 \x03(\fR\x05haves\x12\x18\n" +
+	"\areceive\x18\x03 \x01(\bR\areceive\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"S\n" +
+	"\x19TransitionBranchesRequest\x126\n" +
+	"\aactions\x18\x01 \x03(\v2\x1c.core.RepositoryBranchActionR\aactions\"d\n" +
+	"\x1aTransitionBranchesResponse\x120\n" +
+	"\aresults\x18\x01 \x03(\v2\x16.core.RepositoryResultR\aresults\x12\x14\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\xfd\x04\n" +
 	"\x0fEndpointRequest\x12'\n" +
 	"\x04poll\x18\x01 \x01(\v2\x13.remote.PollRequestR\x04poll\x12'\n" +
 	"\x04scan\x18\x02 \x01(\v2\x13.remote.ScanRequestR\x04scan\x12*\n" +
@@ -1387,7 +1643,10 @@ const file_synchronization_endpoint_remote_protocol_proto_rawDesc = "" +
 	"transition\x12H\n" +
 	"\x0fstageRepository\x18\x06 \x01(\v2\x1e.remote.StageRepositoryRequestR\x0fstageRepository\x12K\n" +
 	"\x10supplyRepository\x18\a \x01(\v2\x1f.remote.SupplyRepositoryRequestR\x10supplyRepository\x12W\n" +
-	"\x14transitionRepository\x18\b \x01(\v2#.remote.TransitionRepositoryRequestR\x14transitionRepositoryBCZAgithub.com/mutagen-io/mutagen/pkg/synchronization/endpoint/remoteb\x06proto3"
+	"\x14transitionRepository\x18\b \x01(\v2#.remote.TransitionRepositoryRequestR\x14transitionRepository\x12?\n" +
+	"\fstageCommits\x18\t \x01(\v2\x1b.remote.StageCommitsRequestR\fstageCommits\x12Q\n" +
+	"\x12transitionBranches\x18\n" +
+	" \x01(\v2!.remote.TransitionBranchesRequestR\x12transitionBranchesBCZAgithub.com/mutagen-io/mutagen/pkg/synchronization/endpoint/remoteb\x06proto3"
 
 var (
 	file_synchronization_endpoint_remote_protocol_proto_rawDescOnce sync.Once
@@ -1401,7 +1660,7 @@ func file_synchronization_endpoint_remote_protocol_proto_rawDescGZIP() []byte {
 	return file_synchronization_endpoint_remote_protocol_proto_rawDescData
 }
 
-var file_synchronization_endpoint_remote_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_synchronization_endpoint_remote_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_synchronization_endpoint_remote_protocol_proto_goTypes = []any{
 	(*InitializeSynchronizationRequest)(nil),  // 0: remote.InitializeSynchronizationRequest
 	(*InitializeSynchronizationResponse)(nil), // 1: remote.InitializeSynchronizationResponse
@@ -1424,48 +1683,57 @@ var file_synchronization_endpoint_remote_protocol_proto_goTypes = []any{
 	(*SupplyRepositoryResponse)(nil),          // 18: remote.SupplyRepositoryResponse
 	(*TransitionRepositoryRequest)(nil),       // 19: remote.TransitionRepositoryRequest
 	(*TransitionRepositoryResponse)(nil),      // 20: remote.TransitionRepositoryResponse
-	(*EndpointRequest)(nil),                   // 21: remote.EndpointRequest
-	nil,                                       // 22: remote.ScanRequest.SubmodulesEntry
-	(synchronization.Version)(0),              // 23: synchronization.Version
-	(*synchronization.Configuration)(nil),     // 24: synchronization.Configuration
-	(*rsync.Signature)(nil),                   // 25: rsync.Signature
-	(*rsync.Operation)(nil),                   // 26: rsync.Operation
-	(*core.Change)(nil),                       // 27: core.Change
-	(*core.Archive)(nil),                      // 28: core.Archive
-	(*core.Problem)(nil),                      // 29: core.Problem
-	(*core.RepositoryAction)(nil),             // 30: core.RepositoryAction
-	(*core.RepositoryResult)(nil),             // 31: core.RepositoryResult
-	(*core.Entry)(nil),                        // 32: core.Entry
+	(*StageCommitsRequest)(nil),               // 21: remote.StageCommitsRequest
+	(*StageCommitsResponse)(nil),              // 22: remote.StageCommitsResponse
+	(*TransitionBranchesRequest)(nil),         // 23: remote.TransitionBranchesRequest
+	(*TransitionBranchesResponse)(nil),        // 24: remote.TransitionBranchesResponse
+	(*EndpointRequest)(nil),                   // 25: remote.EndpointRequest
+	nil,                                       // 26: remote.ScanRequest.SubmodulesEntry
+	(synchronization.Version)(0),              // 27: synchronization.Version
+	(*synchronization.Configuration)(nil),     // 28: synchronization.Configuration
+	(*rsync.Signature)(nil),                   // 29: rsync.Signature
+	(*rsync.Operation)(nil),                   // 30: rsync.Operation
+	(*core.Change)(nil),                       // 31: core.Change
+	(*core.Archive)(nil),                      // 32: core.Archive
+	(*core.Problem)(nil),                      // 33: core.Problem
+	(*core.RepositoryAction)(nil),             // 34: core.RepositoryAction
+	(*core.RepositoryResult)(nil),             // 35: core.RepositoryResult
+	(*core.RepositoryBranchAction)(nil),       // 36: core.RepositoryBranchAction
+	(*core.Entry)(nil),                        // 37: core.Entry
 }
 var file_synchronization_endpoint_remote_protocol_proto_depIdxs = []int32{
-	23, // 0: remote.InitializeSynchronizationRequest.version:type_name -> synchronization.Version
-	24, // 1: remote.InitializeSynchronizationRequest.configuration:type_name -> synchronization.Configuration
-	25, // 2: remote.ScanRequest.baselineSnapshotSignature:type_name -> rsync.Signature
-	22, // 3: remote.ScanRequest.submodules:type_name -> remote.ScanRequest.SubmodulesEntry
-	26, // 4: remote.ScanResponse.snapshotDelta:type_name -> rsync.Operation
-	25, // 5: remote.StageResponse.signatures:type_name -> rsync.Signature
-	25, // 6: remote.SupplyRequest.signatures:type_name -> rsync.Signature
-	27, // 7: remote.TransitionRequest.transitions:type_name -> core.Change
-	28, // 8: remote.TransitionResponse.results:type_name -> core.Archive
-	29, // 9: remote.TransitionResponse.problems:type_name -> core.Problem
-	30, // 10: remote.StageRepositoryRequest.action:type_name -> core.RepositoryAction
-	29, // 11: remote.SupplyRepositoryResponse.problem:type_name -> core.Problem
-	30, // 12: remote.TransitionRepositoryRequest.action:type_name -> core.RepositoryAction
-	31, // 13: remote.TransitionRepositoryResponse.result:type_name -> core.RepositoryResult
-	2,  // 14: remote.EndpointRequest.poll:type_name -> remote.PollRequest
-	5,  // 15: remote.EndpointRequest.scan:type_name -> remote.ScanRequest
-	8,  // 16: remote.EndpointRequest.stage:type_name -> remote.StageRequest
-	10, // 17: remote.EndpointRequest.supply:type_name -> remote.SupplyRequest
-	11, // 18: remote.EndpointRequest.transition:type_name -> remote.TransitionRequest
-	14, // 19: remote.EndpointRequest.stageRepository:type_name -> remote.StageRepositoryRequest
-	16, // 20: remote.EndpointRequest.supplyRepository:type_name -> remote.SupplyRepositoryRequest
-	19, // 21: remote.EndpointRequest.transitionRepository:type_name -> remote.TransitionRepositoryRequest
-	32, // 22: remote.ScanRequest.SubmodulesEntry.value:type_name -> core.Entry
-	23, // [23:23] is the sub-list for method output_type
-	23, // [23:23] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	27, // 0: remote.InitializeSynchronizationRequest.version:type_name -> synchronization.Version
+	28, // 1: remote.InitializeSynchronizationRequest.configuration:type_name -> synchronization.Configuration
+	29, // 2: remote.ScanRequest.baselineSnapshotSignature:type_name -> rsync.Signature
+	26, // 3: remote.ScanRequest.submodules:type_name -> remote.ScanRequest.SubmodulesEntry
+	30, // 4: remote.ScanResponse.snapshotDelta:type_name -> rsync.Operation
+	29, // 5: remote.StageResponse.signatures:type_name -> rsync.Signature
+	29, // 6: remote.SupplyRequest.signatures:type_name -> rsync.Signature
+	31, // 7: remote.TransitionRequest.transitions:type_name -> core.Change
+	32, // 8: remote.TransitionResponse.results:type_name -> core.Archive
+	33, // 9: remote.TransitionResponse.problems:type_name -> core.Problem
+	34, // 10: remote.StageRepositoryRequest.action:type_name -> core.RepositoryAction
+	33, // 11: remote.SupplyRepositoryResponse.problem:type_name -> core.Problem
+	34, // 12: remote.TransitionRepositoryRequest.action:type_name -> core.RepositoryAction
+	35, // 13: remote.TransitionRepositoryResponse.result:type_name -> core.RepositoryResult
+	36, // 14: remote.TransitionBranchesRequest.actions:type_name -> core.RepositoryBranchAction
+	35, // 15: remote.TransitionBranchesResponse.results:type_name -> core.RepositoryResult
+	2,  // 16: remote.EndpointRequest.poll:type_name -> remote.PollRequest
+	5,  // 17: remote.EndpointRequest.scan:type_name -> remote.ScanRequest
+	8,  // 18: remote.EndpointRequest.stage:type_name -> remote.StageRequest
+	10, // 19: remote.EndpointRequest.supply:type_name -> remote.SupplyRequest
+	11, // 20: remote.EndpointRequest.transition:type_name -> remote.TransitionRequest
+	14, // 21: remote.EndpointRequest.stageRepository:type_name -> remote.StageRepositoryRequest
+	16, // 22: remote.EndpointRequest.supplyRepository:type_name -> remote.SupplyRepositoryRequest
+	19, // 23: remote.EndpointRequest.transitionRepository:type_name -> remote.TransitionRepositoryRequest
+	21, // 24: remote.EndpointRequest.stageCommits:type_name -> remote.StageCommitsRequest
+	23, // 25: remote.EndpointRequest.transitionBranches:type_name -> remote.TransitionBranchesRequest
+	37, // 26: remote.ScanRequest.SubmodulesEntry.value:type_name -> core.Entry
+	27, // [27:27] is the sub-list for method output_type
+	27, // [27:27] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_synchronization_endpoint_remote_protocol_proto_init() }
@@ -1479,7 +1747,7 @@ func file_synchronization_endpoint_remote_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_synchronization_endpoint_remote_protocol_proto_rawDesc), len(file_synchronization_endpoint_remote_protocol_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

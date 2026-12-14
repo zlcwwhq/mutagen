@@ -3,6 +3,7 @@ package remote
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/mutagen-io/mutagen/pkg/synchronization/core"
 )
@@ -368,6 +369,12 @@ func (r *EndpointRequest) ensureValid() error {
 	if r.TransitionRepository != nil {
 		set++
 	}
+	if r.StageCommits != nil {
+		set++
+	}
+	if r.TransitionBranches != nil {
+		set++
+	}
 	if set != 1 {
 		return errors.New("invalid number of fields set")
 	}
@@ -380,6 +387,12 @@ func (r *EndpointRequest) ensureValid() error {
 // a SHA-1 or a SHA-256 commit identifier.
 func validCommit(commit []byte) bool {
 	return len(commit) == 20 || len(commit) == 32
+}
+
+// validCommits determines whether or not all commit identifiers in a list have
+// a valid length (see validCommit).
+func validCommits(commits [][]byte) bool {
+	return !slices.ContainsFunc(commits, func(commit []byte) bool { return !validCommit(commit) })
 }
 
 // ensureValid ensures that StageRepositoryRequest's invariants are respected.
@@ -406,10 +419,8 @@ func (r *StageRepositoryResponse) ensureValid() error {
 	}
 
 	// Ensure that the commits are valid.
-	for _, commit := range r.Haves {
-		if !validCommit(commit) {
-			return errors.New("invalid commit")
-		}
+	if !validCommits(r.Haves) {
+		return errors.New("invalid commit")
 	}
 
 	// Ensure that nothing else is present if there's an error.
@@ -428,14 +439,11 @@ func (r *SupplyRepositoryRequest) ensureValid() error {
 		return errors.New("nil repository supply request")
 	}
 
-	// Ensure that the commits are valid.
-	if !validCommit(r.Commit) {
+	// Ensure that there are commits and that all of them are valid.
+	if len(r.Commits) == 0 {
+		return errors.New("no commits requested")
+	} else if !validCommits(r.Commits) || !validCommits(r.Haves) {
 		return errors.New("invalid commit")
-	}
-	for _, commit := range r.Haves {
-		if !validCommit(commit) {
-			return errors.New("invalid commit")
-		}
 	}
 
 	// Success.
@@ -513,6 +521,94 @@ func (r *TransitionRepositoryResponse) ensureValid() error {
 		}
 	} else if err := r.Result.EnsureValid(); err != nil {
 		return fmt.Errorf("invalid repository result: %w", err)
+	}
+
+	// Success.
+	return nil
+}
+
+// ensureValid ensures that StageCommitsRequest's invariants are respected.
+func (r *StageCommitsRequest) ensureValid() error {
+	// A nil commit staging request is not valid.
+	if r == nil {
+		return errors.New("nil commit staging request")
+	}
+
+	// Ensure that the commits are valid.
+	if !validCommits(r.Commits) {
+		return errors.New("invalid commit")
+	}
+
+	// Success.
+	return nil
+}
+
+// ensureValid ensures that StageCommitsResponse's invariants are respected.
+func (r *StageCommitsResponse) ensureValid() error {
+	// A nil commit staging response is not valid.
+	if r == nil {
+		return errors.New("nil commit staging response")
+	}
+
+	// Ensure that the commits are valid.
+	if !validCommits(r.Missing) || !validCommits(r.Haves) {
+		return errors.New("invalid commit")
+	}
+
+	// Ensure that a pack is only expected if there are missing commits.
+	if r.Receive && len(r.Missing) == 0 {
+		return errors.New("pack request without missing commits")
+	}
+
+	// Ensure that nothing else is present if there's an error.
+	if r.Error != "" && (len(r.Missing) > 0 || len(r.Haves) > 0 || r.Receive) {
+		return errors.New("commits or pack request present on error")
+	}
+
+	// Success.
+	return nil
+}
+
+// ensureValid ensures that TransitionBranchesRequest's invariants are
+// respected.
+func (r *TransitionBranchesRequest) ensureValid() error {
+	// A nil branch transition request is not valid.
+	if r == nil {
+		return errors.New("nil branch transition request")
+	}
+
+	// Ensure that the actions are valid.
+	for _, action := range r.Actions {
+		if err := action.EnsureValid(); err != nil {
+			return fmt.Errorf("invalid branch action: %w", err)
+		}
+	}
+
+	// Success.
+	return nil
+}
+
+// ensureValid ensures that TransitionBranchesResponse's invariants are
+// respected, given the number of actions that were requested.
+func (r *TransitionBranchesResponse) ensureValid(expected int) error {
+	// A nil branch transition response is not valid.
+	if r == nil {
+		return errors.New("nil branch transition response")
+	}
+
+	// Ensure that there's either an error or a valid result for each action.
+	if r.Error != "" {
+		if len(r.Results) > 0 {
+			return errors.New("results present on error")
+		}
+		return nil
+	} else if len(r.Results) != expected {
+		return errors.New("incorrect number of results")
+	}
+	for _, result := range r.Results {
+		if err := result.EnsureValid(); err != nil {
+			return fmt.Errorf("invalid branch result: %w", err)
+		}
 	}
 
 	// Success.

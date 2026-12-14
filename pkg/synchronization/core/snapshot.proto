@@ -63,6 +63,11 @@ message Snapshot {
     // ancestor's, separately from the content. Like warnings, it isn't part of
     // the snapshot's identity.
     Repository repository = 11;
+    // Branches are the branches of the repository at the synchronization root,
+    // sorted by name, including the one that HEAD refers to, but without those
+    // that the session ignores. They're only present along with an available
+    // repository, and like it, they aren't part of the snapshot's identity.
+    repeated RepositoryBranch branches = 12;
 }
 
 // SubmoduleStatus describes how the working tree of a submodule differs from
