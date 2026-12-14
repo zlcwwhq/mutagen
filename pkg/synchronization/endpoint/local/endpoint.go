@@ -1230,6 +1230,10 @@ func (e *endpoint) Scan(ctx context.Context, _ *core.Entry, submodules map[strin
 			return nil, err, false
 		}
 		warnings = append(warnings, e.gitWarnings(ctx, snapshot)...)
+		repository := e.rootRepository(ctx)
+		if warning := rootRepositoryWarning(repository); warning != nil {
+			warnings = append(warnings, warning)
+		}
 		if len(warnings) > 0 {
 			snapshot = snapshot.WithWarnings(warnings)
 		}
@@ -1239,7 +1243,7 @@ func (e *endpoint) Scan(ctx context.Context, _ *core.Entry, submodules map[strin
 		if len(statuses) > 0 {
 			snapshot = snapshot.WithSubmoduleStatuses(statuses)
 		}
-		if repository := e.rootRepository(ctx); repository != nil {
+		if repository != nil {
 			snapshot = snapshot.WithRepository(repository)
 		}
 	}

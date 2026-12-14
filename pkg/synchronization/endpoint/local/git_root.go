@@ -100,6 +100,17 @@ func (e *endpoint) rootRepository(ctx context.Context) *core.Repository {
 	return repository
 }
 
+// rootRepositoryWarning explains why HEAD isn't synchronized according to the
+// description of the repository at the root, as a warning for the snapshot. It
+// returns nil if HEAD is synchronized, or if there's no repository.
+func rootRepositoryWarning(repository *core.Repository) *core.Problem {
+	reason := repository.GetUnavailable()
+	if reason == "" {
+		return nil
+	}
+	return &core.Problem{Path: gitRootProblemPath, Error: reason, Warning: true}
+}
+
 // rootHeadFingerprint returns a description of what HEAD identifies in the
 // repository at the root, which changes whenever its commit or the branch that
 // it refers to does, for poll-based watching, which doesn't see anything in

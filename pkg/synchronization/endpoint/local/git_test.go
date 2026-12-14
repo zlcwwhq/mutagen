@@ -609,11 +609,20 @@ func TestGitWarningsOrder(t *testing.T) {
 	}
 }
 
-// TestGitWarningsUnavailable tests that there are no warnings, and no errors,
-// if there's no repository to check, or no way to check it.
+// TestGitWarningsUnavailable tests that there are no warnings about files, and
+// no errors, if there's no repository to check, or no way to check it. If the
+// root has a .git entry, then there's only the warning that explains why its
+// HEAD isn't synchronized.
 func TestGitWarningsUnavailable(t *testing.T) {
 	requireGit(t)
 	tracked := []string{"tracked.o"}
+	verifyRepositoryWarning := func(t *testing.T, snapshot *core.Snapshot, message string) {
+		t.Helper()
+		if len(snapshot.Warnings) != 1 || snapshot.Warnings[0].Path != ".git" ||
+			!snapshot.Warnings[0].Warning || !strings.Contains(snapshot.Warnings[0].Error, message) {
+			t.Errorf("incorrect warnings: %v", snapshot.Warnings)
+		}
+	}
 
 	t.Run("without repository", func(t *testing.T) {
 		root := filepath.Join(realTemporaryDirectory(t), "root")
@@ -642,9 +651,7 @@ func TestGitWarningsUnavailable(t *testing.T) {
 			t.Fatal("unable to create invalid repository:", err)
 		}
 		e := newGitModeEndpoint(t, root, synchronization.WatchMode_WatchModeNoWatch)
-		if snapshot := scanEndpoint(t, e, true); len(snapshot.Warnings) != 0 {
-			t.Errorf("unexpected warnings: %v", snapshot.Warnings)
-		}
+		verifyRepositoryWarning(t, scanEndpoint(t, e, true), "isn't a valid repository")
 	})
 
 	t.Run("missing root", func(t *testing.T) {
@@ -668,9 +675,7 @@ func TestGitWarningsUnavailable(t *testing.T) {
 		e := newGitModeEndpoint(t, root, synchronization.WatchMode_WatchModeNoWatch)
 		t.Setenv("PATH", t.TempDir())
 		snapshot := scanEndpoint(t, e, true)
-		if len(snapshot.Warnings) != 0 {
-			t.Errorf("unexpected warnings: %v", snapshot.Warnings)
-		}
+		verifyRepositoryWarning(t, snapshot, "git isn't installed on this system")
 		if entry := entryAt(snapshot, "tracked.o"); entry == nil || entry.Kind != core.EntryKind_Untracked {
 			t.Errorf("rules not applied: %v", entry)
 		}

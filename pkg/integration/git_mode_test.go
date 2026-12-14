@@ -972,7 +972,8 @@ func TestGitModeGitEntriesNotSynchronized(t *testing.T) {
 	}
 
 	// The directories whose Git entries aren't valid repositories aren't
-	// synchronized, and they're reported where they are.
+	// synchronized, and they're reported where they are, as are the invalid
+	// repositories at the roots.
 	session.expectMissing(session.beta, "sub")
 	session.expectMissing(session.alpha, "other")
 	state := session.state()
@@ -980,7 +981,8 @@ func TestGitModeGitEntriesNotSynchronized(t *testing.T) {
 	if !strings.Contains(alphaErrors["sub"], "isn't a valid repository") {
 		t.Errorf("incorrect alpha problem for dangling .git file: %q", alphaErrors["sub"])
 	}
-	if len(betaErrors) != 1 || !strings.Contains(betaErrors["other"], "isn't a valid repository") {
+	if len(betaErrors) != 2 || !strings.Contains(betaErrors["other"], "isn't a valid repository") ||
+		!strings.Contains(betaErrors[".git"], "isn't a valid repository") {
 		t.Errorf("incorrect beta problems: %v", betaErrors)
 	}
 
@@ -989,7 +991,7 @@ func TestGitModeGitEntriesNotSynchronized(t *testing.T) {
 	// repository, but scans treat it the same way, so that the outcome doesn't
 	// depend on the filesystem: its directory is an ordinary directory, and the
 	// entry itself still isn't synchronized.
-	if len(alphaErrors) != 1 {
+	if len(alphaErrors) != 2 || !strings.Contains(alphaErrors[".git"], "isn't a valid repository") {
 		t.Errorf("incorrect alpha problems: %v", alphaErrors)
 	}
 	session.expect(session.beta, map[string]string{"directory/file": "file"})
